@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v782";
+const APP_VERSION = "v783";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -47,11 +47,13 @@ const ERP_STATE_STORAGE_KEY = "gold-jewellery-erp-state";
 const ERP_STATE_INDEXED_DB_NAME = "khushali-erp-local-state";
 const ERP_STATE_INDEXED_DB_STORE = "states";
 const ERP_STATE_INDEXED_DB_KEY = "latest";
+const ERP_PENDING_SYNC_INDEXED_DB_KEY = "pending-sync-mutations-v1";
 const ERP_STATE_INDEXED_DB_POINTER_FORMAT = "KJM-ERP-INDEXEDDB-POINTER";
 const ERP_FULL_LOCAL_SNAPSHOT_MIN_INTERVAL_MS = 30 * 1000;
 const LOCAL_SYNC_DIRTY_STORAGE_KEY = "gold-jewellery-erp-local-sync-dirty";
 const LOCAL_COMPACT_MODE_SESSION_KEY = "gold-jewellery-erp-compact-storage-mode";
 const LOCAL_SYNC_MUTATION_STORAGE_KEY = "gold-jewellery-erp-pending-mutations-v1";
+const LOCAL_SYNC_MUTATION_SOFT_LIMIT_BYTES = 256 * 1024;
 const LOCAL_SYNC_OPERATION_STORAGE_KEY = "gold-jewellery-erp-pending-operation-v2";
 const SYNC_DELETION_TOMBSTONE_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 const SYNC_DELETION_TOMBSTONE_LIMIT = 20000;
@@ -407,6 +409,9 @@ let erpStateIndexedDbSchedulePromise = null;
 let erpStateIndexedDbScheduleTimer = null;
 let erpStateIndexedDbFailureReported = false;
 let erpStateIndexedDbLastWriteAt = 0;
+let pendingSyncJournalIndexedDbPendingRecord = null;
+let pendingSyncJournalIndexedDbWritePromise = null;
+let pendingSyncJournalIndexedDbFailureReported = false;
 const centralSerialPoolsV703 = { job: [], production: [], lot: [], bill: [] };
 const centralSerialPrefetchV703 = new Map();
 let centralSerialSetupUnavailableV703 = false;
@@ -571,7 +576,8 @@ if (pendingSyncMutationsHasChanges()) {
   state = normalizeStateForRuntime(applyPendingSyncMutationsToCloud(state, pendingSyncMutations));
 }
 let lastLocallyPersistedState = structuredClone(state);
-let localFullStateRecoveryPromise = restoreFullErpStateFromIndexedDb();
+let localFullStateRecoveryPromise = restoreFullErpStateFromIndexedDb()
+  .then(() => restorePendingSyncMutationsFromIndexedDb());
 let currentUser = loadCurrentUser();
 let loginSessionValidated = Boolean(currentUser && allUsers()[currentUser.id]);
 let viewHistory = [];
@@ -6090,11 +6096,11 @@ function writeErpStateIndexedDbRecord(record) {
   }));
 }
 
-function readLatestErpStateIndexedDb() {
+function readErpStateIndexedDbRecord(recordId) {
   if (!browserHasIndexedDb()) return Promise.resolve(null);
   return openErpStateIndexedDb().then((db) => new Promise((resolve, reject) => {
     const transaction = db.transaction(ERP_STATE_INDEXED_DB_STORE, "readonly");
-    const request = transaction.objectStore(ERP_STATE_INDEXED_DB_STORE).get(ERP_STATE_INDEXED_DB_KEY);
+    const request = transaction.objectStore(ERP_STATE_INDEXED_DB_STORE).get(recordId);
     request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => reject(request.error || new Error("Large browser storage could not be read."));
     transaction.oncomplete = () => db.close();
@@ -6104,6 +6110,10 @@ function readLatestErpStateIndexedDb() {
       reject(error);
     };
   }));
+}
+
+function readLatestErpStateIndexedDb() {
+  return readErpStateIndexedDbRecord(ERP_STATE_INDEXED_DB_KEY);
 }
 
 function isErpStateIndexedDbPointer(value = null) {
@@ -6207,6 +6217,75 @@ function queueFullErpStateToIndexedDb(source = state) {
   return erpStateIndexedDbSchedulePromise;
 }
 
+function queuePendingSyncJournalToIndexedDb(journal = pendingSyncMutations) {
+  if (!browserHasIndexedDb() || !journal || typeof journal !== "object") return null;
+  pendingSyncJournalIndexedDbPendingRecord = {
+    id: ERP_PENDING_SYNC_INDEXED_DB_KEY,
+    savedAt: Number(journal.savedAt || Date.now()),
+    journal: structuredClone(journal),
+  };
+  if (pendingSyncJournalIndexedDbWritePromise) return pendingSyncJournalIndexedDbWritePromise;
+  pendingSyncJournalIndexedDbWritePromise = (async () => {
+    while (pendingSyncJournalIndexedDbPendingRecord) {
+      const record = pendingSyncJournalIndexedDbPendingRecord;
+      pendingSyncJournalIndexedDbPendingRecord = null;
+      await writeErpStateIndexedDbRecord(record);
+    }
+    return true;
+  })().catch((error) => {
+    console.warn("The pending cloud-change journal could not be written to large browser storage.", error);
+    return false;
+  }).finally(() => {
+    pendingSyncJournalIndexedDbWritePromise = null;
+    if (pendingSyncJournalIndexedDbPendingRecord) {
+      queuePendingSyncJournalToIndexedDb(pendingSyncJournalIndexedDbPendingRecord.journal);
+    }
+  });
+  return pendingSyncJournalIndexedDbWritePromise;
+}
+
+function monitorPendingSyncJournalIndexedDbWrite(writePromise) {
+  if (!writePromise) return false;
+  Promise.resolve(writePromise).then((saved) => {
+    if (saved) {
+      pendingSyncJournalIndexedDbFailureReported = false;
+      return;
+    }
+    if (pendingSyncJournalIndexedDbFailureReported) return;
+    pendingSyncJournalIndexedDbFailureReported = true;
+    setSyncStatus(
+      "offline",
+      "Local Recovery: Retrying",
+      "The complete ERP copy remains protected locally. Keep this page open while the changed-record journal retries."
+    );
+  });
+  return true;
+}
+
+async function restorePendingSyncMutationsFromIndexedDb() {
+  try {
+    const record = await readErpStateIndexedDbRecord(ERP_PENDING_SYNC_INDEXED_DB_KEY);
+    if (!record?.journal || typeof record.journal !== "object") return false;
+    const storedJournal = normalizePendingSyncMutations(record.journal);
+    const localJournal = normalizePendingSyncMutations(pendingSyncMutations);
+    const storedSavedAt = Number(storedJournal.savedAt || record.savedAt || 0);
+    const localSavedAt = Number(localJournal.savedAt || 0);
+    const useStoredJournal = storedSavedAt > localSavedAt
+      || (storedSavedAt === localSavedAt && Number(storedJournal.serial || 0) > Number(localJournal.serial || 0));
+    if (!useStoredJournal) return false;
+    pendingSyncMutations = storedJournal;
+    if (pendingSyncMutationsHasChanges()) {
+      state = normalizeStateForRuntime(applyPendingSyncMutationsToCloud(state, pendingSyncMutations));
+    }
+    lastLocallyPersistedState = structuredClone(state);
+    queueFullErpStateToIndexedDb(state);
+    return true;
+  } catch (error) {
+    console.warn("The large-storage cloud-change journal could not be restored. The local ERP copy remains available.", error);
+    return false;
+  }
+}
+
 function compactErpStateJson(source = state) {
   return JSON.stringify(source, (key, value) => {
     if (typeof value === "string" && /^data:image\//i.test(value)) return undefined;
@@ -6304,7 +6383,18 @@ function persistStateToBrowser(options = {}) {
 }
 
 function emptyPendingSyncMutations() {
-  return { version: 1, serial: 0, arrays: {}, values: {} };
+  return { version: 1, serial: 0, savedAt: 0, arrays: {}, values: {} };
+}
+
+function normalizePendingSyncMutations(saved = null) {
+  if (!saved || saved.version !== 1 || typeof saved !== "object") return emptyPendingSyncMutations();
+  return {
+    version: 1,
+    serial: Number(saved.serial || 0),
+    savedAt: Number(saved.savedAt || 0),
+    arrays: saved.arrays && typeof saved.arrays === "object" ? saved.arrays : {},
+    values: saved.values && typeof saved.values === "object" ? saved.values : {},
+  };
 }
 
 function loadPendingSyncOperationId() {
@@ -6345,13 +6435,7 @@ function pendingSyncMutationCount(journal = pendingSyncMutations) {
 function loadPendingSyncMutations() {
   try {
     const saved = JSON.parse(localStorage.getItem(LOCAL_SYNC_MUTATION_STORAGE_KEY) || "null");
-    if (!saved || saved.version !== 1 || typeof saved !== "object") return emptyPendingSyncMutations();
-    return {
-      version: 1,
-      serial: Number(saved.serial || 0),
-      arrays: saved.arrays && typeof saved.arrays === "object" ? saved.arrays : {},
-      values: saved.values && typeof saved.values === "object" ? saved.values : {},
-    };
+    return normalizePendingSyncMutations(saved);
   } catch (error) {
     console.warn("The pending cloud-change list could not be read. A fresh list was started without changing ERP data.", error);
     return emptyPendingSyncMutations();
@@ -6359,17 +6443,44 @@ function loadPendingSyncMutations() {
 }
 
 function persistPendingSyncMutations() {
+  pendingSyncMutations.savedAt = Date.now();
+  let indexedDbWrite = null;
   try {
-    if (!pendingSyncMutationsHasChanges()) {
-      localStorage.removeItem(LOCAL_SYNC_MUTATION_STORAGE_KEY);
-      return true;
-    }
-    localStorage.setItem(LOCAL_SYNC_MUTATION_STORAGE_KEY, JSON.stringify(pendingSyncMutations));
-    return true;
+    indexedDbWrite = queuePendingSyncJournalToIndexedDb(pendingSyncMutations);
   } catch (error) {
-    console.warn("The pending cloud-change list could not be stored separately. The main local ERP copy remains saved.", error);
-    return false;
+    console.warn("The changed-record journal could not be queued in large browser storage.", error);
   }
+
+  const hasChanges = pendingSyncMutationsHasChanges();
+  let localStorageSaved = false;
+  try {
+    if (!hasChanges) {
+      localStorage.removeItem(LOCAL_SYNC_MUTATION_STORAGE_KEY);
+      localStorageSaved = true;
+    } else {
+      const payload = JSON.stringify(pendingSyncMutations);
+      const estimatedBytes = payload.length * 2;
+      if (!indexedDbWrite || estimatedBytes <= LOCAL_SYNC_MUTATION_SOFT_LIMIT_BYTES) {
+        localStorage.setItem(LOCAL_SYNC_MUTATION_STORAGE_KEY, payload);
+        localStorageSaved = true;
+      } else {
+        localStorage.removeItem(LOCAL_SYNC_MUTATION_STORAGE_KEY);
+      }
+    }
+  } catch (error) {
+    console.warn("Small browser storage is full; the changed-record journal is using large browser storage instead.", error);
+    if (indexedDbWrite) {
+      try {
+        localStorage.removeItem(LOCAL_SYNC_MUTATION_STORAGE_KEY);
+      } catch (cleanupError) {
+        // The large-storage journal remains authoritative even if a stale small copy cannot be removed.
+      }
+    }
+  }
+
+  const indexedDbQueued = monitorPendingSyncJournalIndexedDbWrite(indexedDbWrite);
+  if (!hasChanges) return true;
+  return localStorageSaved || indexedDbQueued;
 }
 
 function pendingSyncMutationsHasChanges(journal = pendingSyncMutations) {
