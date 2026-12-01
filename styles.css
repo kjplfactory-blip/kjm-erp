@@ -10091,6 +10091,34 @@ body.measuring-transfer-bag .global-print-area {
   font-size: 8.5px;
 }
 
+.print-pr-design-list {
+  display: grid;
+  gap: 1px;
+  justify-items: end;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: right;
+}
+
+.print-pr-design-list li {
+  color: #0f2742;
+  font-size: 7.5px;
+  font-weight: 900;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.print-pr-design-list li::before {
+  content: "\2022";
+  margin-right: 3px;
+  color: #1173b8;
+}
+
+.print-pr-design-list + span {
+  margin-top: 1px;
+}
+
 .print-card-body {
   display: grid;
   grid-template-columns: 46.5mm minmax(0, 1fr);
@@ -10513,6 +10541,79 @@ body.measuring-transfer-bag .global-print-area {
 .print-stone-details.stone-density-dense .manual-stone-row,
 .print-stone-details.stone-density-ultra .manual-stone-row {
   display: none;
+}
+
+.print-stone-details.print-stone-manual-weight {
+  line-height: 1.04;
+}
+
+.print-stone-manual-weight .stone-col-item { width: 9%; }
+.print-stone-manual-weight .stone-col-type { width: 8%; }
+.print-stone-manual-weight .stone-col-shape { width: 18%; }
+.print-stone-manual-weight .stone-col-pcs { width: 10%; }
+.print-stone-manual-weight .stone-col-wtpc { width: 13%; }
+.print-stone-manual-weight .stone-col-total { width: 14%; }
+.print-stone-manual-weight .stone-col-manual { width: 28%; }
+
+.print-stone-details.print-stone-manual-weight th {
+  padding: 1px 0.5px;
+  font-size: 8px;
+  line-height: 1.02;
+  text-align: center;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.print-stone-details.print-stone-manual-weight td {
+  padding: 1px;
+  font-size: 10px;
+  line-height: 1.08;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.print-stone-details.print-stone-manual-weight td:not(:nth-child(3)) {
+  white-space: nowrap;
+}
+
+.print-stone-details.print-stone-manual-weight .manual-actual-stone-weight {
+  height: 4.2mm;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-compact th {
+  font-size: 7.5px;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-compact td {
+  font-size: 9px;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-compact .manual-actual-stone-weight {
+  height: 3.5mm;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-dense th {
+  font-size: 6.8px;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-dense td {
+  font-size: 8.5px;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-dense .manual-actual-stone-weight {
+  height: 3mm;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-ultra th {
+  font-size: 6.2px;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-ultra td {
+  font-size: 7.5px;
+}
+
+.print-stone-details.print-stone-manual-weight.stone-density-ultra .manual-actual-stone-weight {
+  height: 2.6mm;
 }
 
 .print-barcode .barcode {

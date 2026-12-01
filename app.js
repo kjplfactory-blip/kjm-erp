@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v781";
+const APP_VERSION = "v782";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -28609,6 +28609,18 @@ function printJobBagDesignName(order = {}, design = null, bagItems = []) {
   return fittingNames.length ? [baseName, ...fittingNames].join(" / ") : baseName;
 }
 
+function printJobBagPrDesignListHtml(order = {}, design = null, bagItems = []) {
+  const sourceItems = Array.isArray(bagItems) && bagItems.length ? bagItems : [order];
+  const rows = sourceItems.map((item) => {
+    const itemDesign = item.designId ? findById("designs", item.designId) || design : design;
+    const productionNo = item.productionNo || item.number || "-";
+    const designName = String(normalizedJobItemName(item, itemDesign) || item.designNumber || "-")
+      .replace(/^KJ-/i, "");
+    return `<li>${escapeHtml(productionNo)} / ${escapeHtml(designName)}</li>`;
+  });
+  return `<ul class="print-pr-design-list" aria-label="PR items and design subcategories">${rows.join("")}</ul>`;
+}
+
 function jobBagRemarkPresentation(remark = "") {
   const text = String(remark || "").trim();
   const lengthClass = text.length <= 45
@@ -28648,7 +28660,6 @@ function printJobItemHtml(job, entry) {
   const lotNumberText = lotNumbers.join(", ") || "Gold Not Issued";
   const customerName = order.customer || job.customer || "";
   const isCustomerOrder = isManufacturingCustomerOrder(customerName);
-  const productionLabel = order.productionNo || order.number;
   const barcodeValues = order.barcodeValues?.length
     ? order.barcodeValues
     : [{ label: "", value: order.barcode || order.productionNo || order.number }];
@@ -28661,7 +28672,7 @@ function printJobItemHtml(job, entry) {
           <span>Job: ${escapeHtml(jobNumber || "-")} / Lot: ${escapeHtml(lotNumberText)}</span>
         </div>
         <div>
-          <strong>${escapeHtml(productionLabel || "-")}</strong>
+          ${printJobBagPrDesignListHtml(order, design, bagItems)}
           <span>Due: ${escapeHtml(order.dueDate || job.dueDate || "-")}</span>
         </div>
       </div>
@@ -28762,6 +28773,7 @@ function printStoneDetailsHtml(design, order = {}, bagItems = null, options = {}
         <td></td>
         <td></td>
         <td>${escapeHtml(item.totalWeight || "")}</td>
+        <td class="manual-actual-stone-weight"></td>
       </tr>
     ` : `
       <tr>
@@ -28771,11 +28783,12 @@ function printStoneDetailsHtml(design, order = {}, bagItems = null, options = {}
         <td>${escapeHtml(item.pcs || "")}</td>
         <td>${escapeHtml(formatStoneWeight(item.weightPerPc) || "")}</td>
         <td>${escapeHtml(item.totalWeight || "")}</td>
+        <td class="manual-actual-stone-weight"></td>
       </tr>
     `).join("") : `
       <tr>
         <td>${escapeHtml(itemLabel)}</td>
-        <td colspan="5">No stone details saved.</td>
+        <td colspan="6">No stone details saved.</td>
       </tr>
     `;
     return `
@@ -28785,6 +28798,7 @@ function printStoneDetailsHtml(design, order = {}, bagItems = null, options = {}
         <td>${escapeHtml(totals.pcs || "")}</td>
         <td></td>
         <td>${escapeHtml(totals.weight ? weight3(totals.weight) : "")}</td>
+        <td class="manual-actual-stone-weight"></td>
       </tr>
     `;
   }).join("");
@@ -28796,6 +28810,7 @@ function printStoneDetailsHtml(design, order = {}, bagItems = null, options = {}
       <td>${escapeHtml(totals.pcs || "")}</td>
       <td></td>
       <td>${escapeHtml(totals.weight ? weight3(totals.weight) : "")}</td>
+      <td class="manual-actual-stone-weight"></td>
     </tr>
   ` : "";
   const defaultBlankRowCount = sourceOrders.length > 1 ? 2 : 4;
@@ -28803,14 +28818,18 @@ function printStoneDetailsHtml(design, order = {}, bagItems = null, options = {}
     ? Math.max(0, Math.trunc(options.manualRows))
     : defaultBlankRowCount;
   const blankRows = Array.from({ length: blankRowCount }, () => `
-    <tr class="manual-stone-row"><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr class="manual-stone-row"><td></td><td></td><td></td><td></td><td></td><td></td><td class="manual-actual-stone-weight"></td></tr>
   `).join("");
   const itemLabels = [...new Set(sourceOrders.flatMap((itemOrder) => orderStoneItemKeys(itemOrder)).map(stoneItemInputValue))];
   return `
-    <div class="print-stone-details ${sourceOrders.length > 1 ? "multi-item" : ""}">
+    <div class="print-stone-details print-stone-manual-weight ${sourceOrders.length > 1 ? "multi-item" : ""}">
       <b>Stone Details - ${escapeHtml(itemLabels.join(" + ") || "-")}</b>
       <table>
-        <thead><tr><th>Item</th><th>Type</th><th>Shape</th><th>No of Pcs</th><th>Wt/Pc</th><th>Total Weight</th></tr></thead>
+        <colgroup>
+          <col class="stone-col-item"><col class="stone-col-type"><col class="stone-col-shape"><col class="stone-col-pcs">
+          <col class="stone-col-wtpc"><col class="stone-col-total"><col class="stone-col-manual">
+        </colgroup>
+        <thead><tr><th>Item</th><th>Type</th><th>Shape /<br>Size</th><th>No of<br>Pcs</th><th>Wt /<br>Pc</th><th>Total<br>Weight</th><th>Actual Stone Wt<br>(Manual)</th></tr></thead>
         <tbody>${itemGroups}${grandTotalRow}${blankRows}</tbody>
       </table>
     </div>
