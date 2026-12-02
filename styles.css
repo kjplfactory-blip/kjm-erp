@@ -13358,6 +13358,47 @@ dialog::backdrop {
   font-size: 15px;
 }
 
+.login-password-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 78px;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.login-password-field input {
+  width: 100%;
+  min-width: 0;
+}
+
+.login-card .password-peek-button {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid #9bbce2;
+  background: #eaf4ff;
+  color: #174f87;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  touch-action: none;
+  user-select: none;
+}
+
+.login-card .password-peek-button:hover,
+.login-card .password-peek-button:focus-visible,
+.login-card .password-peek-button.is-pressed {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.password-peek-note {
+  color: #5f7187;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
 .login-card button[type="submit"] {
   min-height: 46px;
   border: 0;

@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v784";
+const APP_VERSION = "v785";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -1169,6 +1169,42 @@ document.getElementById("show-login-details").addEventListener("click", () => {
   renderLoginDetailsList();
   document.getElementById("login-details-list").classList.toggle("hidden");
 });
+
+const loginPasswordInput = document.getElementById("login-password");
+const holdLoginPasswordButton = document.getElementById("hold-login-password");
+
+function setLoginPasswordVisible(visible) {
+  if (!loginPasswordInput || !holdLoginPasswordButton) return;
+  loginPasswordInput.type = visible ? "text" : "password";
+  holdLoginPasswordButton.classList.toggle("is-pressed", visible);
+  holdLoginPasswordButton.setAttribute("aria-pressed", visible ? "true" : "false");
+  holdLoginPasswordButton.textContent = visible ? "Hide" : "Show";
+}
+
+if (loginPasswordInput && holdLoginPasswordButton) {
+  holdLoginPasswordButton.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    holdLoginPasswordButton.setPointerCapture?.(event.pointerId);
+    setLoginPasswordVisible(true);
+  });
+  ["pointerup", "pointercancel", "lostpointercapture", "blur"].forEach((eventName) => {
+    holdLoginPasswordButton.addEventListener(eventName, () => setLoginPasswordVisible(false));
+  });
+  holdLoginPasswordButton.addEventListener("keydown", (event) => {
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.preventDefault();
+    setLoginPasswordVisible(true);
+  });
+  holdLoginPasswordButton.addEventListener("keyup", (event) => {
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.preventDefault();
+    setLoginPasswordVisible(false);
+  });
+  window.addEventListener("blur", () => setLoginPasswordVisible(false));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) setLoginPasswordVisible(false);
+  });
+}
 
 document.getElementById("login-form").addEventListener("submit", handleLoginSubmit);
 
