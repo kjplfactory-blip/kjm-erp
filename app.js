@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v783";
+const APP_VERSION = "v784";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -1099,6 +1099,10 @@ document.getElementById("office-return-search-results")?.addEventListener("click
 document.getElementById("office-return-selected-items")?.addEventListener("click", handleOfficeReturnSelectedItemClick);
 document.getElementById("office-return-selected-items")?.addEventListener("input", updateOfficeReturnSelectedSummary);
 document.getElementById("office-return-recent-lots")?.addEventListener("click", handleOfficeReturnRecentLotClick);
+document.getElementById("print-office-return-packing-list")?.addEventListener("click", (event) => {
+  const lotId = document.getElementById("history-dialog")?.dataset.lotId || "";
+  downloadOfficeReturnCombinedPackingList(lotId, event.currentTarget);
+});
 document.getElementById("office-return-lot-form")?.addEventListener("submit", createOfficeReturnLotFromSelection);
 
 document.getElementById("close-office-details").addEventListener("click", () => {
@@ -5902,7 +5906,7 @@ function readOnlyButtonAllowed(button) {
   if (!button) return true;
   if (button.closest("#login-form")) return true;
   if (button.id === "logout" || button.id === "refresh-live-data" || button.id === "sync-status" || button.id === "focus-barcode-scan" || button.id === "open-header-job-card") return true;
-  if (button.id === "clear-office-return-selection" || button.matches("[data-office-return-add], [data-office-return-remove], [data-office-return-open-lot]")) return true;
+  if (button.id === "clear-office-return-selection" || button.id === "print-office-return-packing-list" || button.matches("[data-office-return-add], [data-office-return-remove], [data-office-return-open-lot], [data-office-return-packing-list]")) return true;
   if (button.matches(".nav-item, .action-tile, .metric-open, .dashboard-open-button, .dashboard-job-button, .operations-task, .universal-search-result")) return true;
   if (button.matches("[data-dashboard-view], [data-order-page], [data-design-page], [data-stone-page], [data-moti-page], [data-catalogue-page], [data-production-page], [data-office-page], [data-operation-page]")) return true;
   const onclick = String(button.getAttribute("onclick") || "").trim();
@@ -47870,6 +47874,189 @@ function updateOfficeReturnSelectedSummary() {
   `;
 }
 
+function officeReturnBillSnapshots(returnedEntries = []) {
+  return returnedEntries.map(({ found = {} }) => {
+    const item = found.item && typeof found.item === "object" ? structuredClone(found.item) : null;
+    if (!item) return null;
+    return {
+      sourceLotId: found.lot?.id || "",
+      sourceLotNumber: found.lot?.number || "",
+      sourceJobNumber: found.lot?.orderNumber || "",
+      sourceBillId: found.bill?.id || "",
+      sourceBillNo: found.bill?.billNo || "",
+      sourceBillDate: found.bill?.billDate || found.bill?.date || "",
+      sourceCustomer: found.bill?.customer || found.order?.customer || "",
+      orderId: item.orderId || found.order?.id || "",
+      productionNo: item.productionNo || found.order?.productionNo || "",
+      item,
+    };
+  }).filter(Boolean);
+}
+
+function officeReturnPackingListBillRecords() {
+  const records = [];
+  const seen = new Set();
+  const addRecord = (bill = null, lot = null) => {
+    if (!bill?.items?.length) return;
+    const key = String(bill.id || bill.billNo || lot?.id || "");
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    records.push({ bill, lot: lot || {} });
+  };
+  (state.lots || []).forEach((lot) => {
+    const bill = lot.bill || (state.bills || []).find((entry) => entry.lotId === lot.id);
+    addRecord(bill, lot);
+  });
+  (state.bills || []).forEach((bill) => {
+    const lot = (state.lots || []).find((entry) => entry.id === bill.lotId || entry.bill?.id === bill.id || (bill.billNo && entry.bill?.billNo === bill.billNo));
+    addRecord(bill, lot || {});
+  });
+  return records;
+}
+
+function officeReturnExactBillSnapshotItem(item = {}) {
+  const exact = structuredClone(item || {});
+  const hasSavedStoneBreakdown = exact.billSwStoneWeight !== undefined
+    || exact.billColourStoneWeight !== undefined
+    || exact.swStoneWeight !== undefined
+    || exact.colourStoneWeight !== undefined;
+  if (hasSavedStoneBreakdown) {
+    const swStone = Number(exact.billSwStoneWeight ?? exact.swStoneWeight ?? 0);
+    const colourStone = Number(exact.billColourStoneWeight ?? exact.colourStoneWeight ?? 0);
+    const savedBillStone = Number(weight3(Math.max(swStone + colourStone, 0)));
+    exact.stoneWeight = savedBillStone;
+    exact.stWeight = savedBillStone;
+  }
+  exact.qcStatus = "QC OK";
+  exact.factoryStatus = "Factory Out";
+  exact.productionReturnFromOffice = true;
+  exact.officeReturnPackingSnapshot = true;
+  return exact;
+}
+
+function officeReturnPackingListSnapshots(returnLot = {}) {
+  const saved = Array.isArray(returnLot.officeReturnBillSnapshots)
+    ? returnLot.officeReturnBillSnapshots.filter((entry) => entry?.item)
+    : [];
+  if (saved.length) return saved.map((entry) => ({ ...entry, item: officeReturnExactBillSnapshotItem(entry.item) }));
+
+  const records = officeReturnPackingListBillRecords();
+  const references = Array.isArray(returnLot.officeReturnComposition) && returnLot.officeReturnComposition.length
+    ? returnLot.officeReturnComposition
+    : (returnLot.productionNos || []).map((productionNo) => ({ productionNo }));
+  return references.map((reference) => {
+    const normalizedProductionNo = normalizeOfficeReturnPr(reference.productionNo || "");
+    const record = records.find(({ bill }) => (
+      (reference.sourceBillId && bill.id === reference.sourceBillId)
+      || (reference.sourceBillNo && bill.billNo === reference.sourceBillNo)
+    )) || records.find(({ bill }) => (bill.items || []).some((item) => (
+      (reference.orderId && item.orderId === reference.orderId)
+      || (normalizedProductionNo && normalizeOfficeReturnPr(item.productionNo || "") === normalizedProductionNo)
+    )));
+    if (!record) return null;
+    const item = (record.bill.items || []).find((candidate) => (
+      (reference.orderId && candidate.orderId === reference.orderId)
+      || (normalizedProductionNo && normalizeOfficeReturnPr(candidate.productionNo || "") === normalizedProductionNo)
+    ));
+    if (!item) return null;
+    return {
+      sourceLotId: record.lot?.id || "",
+      sourceLotNumber: record.lot?.number || "",
+      sourceJobNumber: record.lot?.orderNumber || "",
+      sourceBillId: record.bill?.id || "",
+      sourceBillNo: record.bill?.billNo || reference.sourceBillNo || "",
+      sourceBillDate: record.bill?.billDate || record.bill?.date || "",
+      sourceCustomer: record.bill?.customer || "",
+      orderId: item.orderId || reference.orderId || "",
+      productionNo: item.productionNo || reference.productionNo || "",
+      item: officeReturnExactBillSnapshotItem(item),
+    };
+  }).filter(Boolean);
+}
+
+function officeReturnPackingListEntries(returnLot = {}) {
+  const records = officeReturnPackingListBillRecords();
+  const grouped = new Map();
+  officeReturnPackingListSnapshots(returnLot).forEach((snapshot) => {
+    const key = snapshot.sourceBillId || snapshot.sourceBillNo || snapshot.sourceLotId || "RETURN";
+    if (!grouped.has(key)) {
+      const record = records.find(({ bill, lot }) => (
+        (snapshot.sourceBillId && bill.id === snapshot.sourceBillId)
+        || (snapshot.sourceBillNo && bill.billNo === snapshot.sourceBillNo)
+        || (snapshot.sourceLotId && lot?.id === snapshot.sourceLotId)
+      )) || { bill: {}, lot: {} };
+      grouped.set(key, {
+        lot: {
+          ...record.lot,
+          id: record.lot?.id || snapshot.sourceLotId || "",
+          number: record.lot?.number || snapshot.sourceLotNumber || "",
+          orderNumber: record.lot?.orderNumber || snapshot.sourceJobNumber || "",
+        },
+        bill: {
+          ...record.bill,
+          id: record.bill?.id || snapshot.sourceBillId || "",
+          billNo: record.bill?.billNo || snapshot.sourceBillNo || "",
+          billDate: record.bill?.billDate || record.bill?.date || snapshot.sourceBillDate || "",
+          customer: record.bill?.customer || snapshot.sourceCustomer || "",
+          items: [],
+        },
+      });
+    }
+    grouped.get(key).bill.items.push(officeReturnExactBillSnapshotItem(snapshot.item));
+  });
+  return [...grouped.values()].map((entry) => ({
+    ...entry,
+    bill: {
+      ...entry.bill,
+      items: entry.bill.items.sort((left, right) => String(left.productionNo || "").localeCompare(String(right.productionNo || ""), undefined, { numeric: true })),
+    },
+  }));
+}
+
+async function downloadOfficeReturnCombinedPackingList(lotId = "", button = null) {
+  const returnLot = findById("lots", lotId);
+  if (!returnLot?.officeReturnBatch) {
+    alert("This Office return lot is no longer available.");
+    return;
+  }
+  const entries = officeReturnPackingListEntries(returnLot);
+  if (!entries.length) {
+    alert("No saved Bill item snapshot was found for this return lot.");
+    return;
+  }
+  const pdfApi = window.KJM_COMBINED_PACKING_PDF_V777;
+  if (!pdfApi?.buildCombinedPackingListPdf) {
+    alert("The Packing List PDF component could not load. Refresh the latest ERP version and try again.");
+    return;
+  }
+  const previousText = button?.textContent || "Combined Packing List";
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Creating PDF...";
+  }
+  try {
+    const bytes = await pdfApi.buildCombinedPackingListPdf(entries);
+    const blob = new Blob([bytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safeLotNumber = String(returnLot.number || "RETURN").replace(/[^A-Za-z0-9_-]+/g, "-");
+    link.href = url;
+    link.download = `RETURN-LOT-${safeLotNumber}-COMBINED-PACKING-LIST.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (error) {
+    console.error("Return Lot Combined Packing List failed", error);
+    alert(`Return Lot Combined Packing List could not be created. ${error?.message || error}`);
+  } finally {
+    if (button) {
+      button.textContent = previousText;
+      button.disabled = false;
+    }
+  }
+}
+
 function renderOfficeReturnRecentLots() {
   const container = document.getElementById("office-return-recent-lots");
   if (!container) return;
@@ -47884,12 +48071,20 @@ function renderOfficeReturnRecentLots() {
         <span>${Number(lot.officeReturnItemCount || lot.productionNos?.length || 0)} item${Number(lot.officeReturnItemCount || lot.productionNos?.length || 0) === 1 ? "" : "s"} / GW ${gram(lot.officeReturnGrossWeight)} / Net ${gram(lot.officeReturnNetWeight)}</span>
         <small>${lot.officeReturnJobNumber ? `New Job Card ${escapeHtml(lot.officeReturnJobNumber)}<br>` : ""}PR ${escapeHtml((lot.productionNos || []).join(", ") || "-")}<br>Bills ${escapeHtml((lot.sourceBillNos || []).join(", ") || "-")}</small>
       </div>
-      <button class="ghost-button" type="button" data-office-return-open-lot="${escapeHtml(lot.id || "")}">Open Lot</button>
+      <div class="row-actions">
+        <button class="ghost-button" type="button" data-office-return-packing-list="${escapeHtml(lot.id || "")}">Combined Packing List</button>
+        <button class="ghost-button" type="button" data-office-return-open-lot="${escapeHtml(lot.id || "")}">Open Lot</button>
+      </div>
     </article>
   `).join("") : '<div class="empty">No combined Office return lot has been created yet.</div>';
 }
 
-function handleOfficeReturnRecentLotClick(event) {
+async function handleOfficeReturnRecentLotClick(event) {
+  const packingButton = event.target.closest("[data-office-return-packing-list]");
+  if (packingButton) {
+    await downloadOfficeReturnCombinedPackingList(packingButton.dataset.officeReturnPackingList || "", packingButton);
+    return;
+  }
   const button = event.target.closest("[data-office-return-open-lot]");
   if (!button) return;
   const lot = findById("lots", button.dataset.officeReturnOpenLot || "");
@@ -48126,6 +48321,7 @@ function createOfficeReturnTrackingLot(returnedEntries = [], purpose = {}, remar
     officeReturnNonGoldBreakdown: breakdown,
     officeReturnComposition: composition,
     officeReturnPurityLines: officeReturnPurityLines(composition),
+    officeReturnBillSnapshots: officeReturnBillSnapshots(returnedEntries),
     productionNos,
     officeReturnSafeItemIds: returnedEntries.map(({ result }) => result.safeItem.id),
     parentLotId: sourceLots.length === 1 ? sourceLots[0].id : "",
@@ -57188,6 +57384,11 @@ function openLotHistory(lotId) {
   document.getElementById("history-list").innerHTML = renderLotHistoryTable(lot);
   const historyDialog = document.getElementById("history-dialog");
   historyDialog.dataset.lotId = lot.id;
+  const returnPackingButton = document.getElementById("print-office-return-packing-list");
+  if (returnPackingButton) {
+    returnPackingButton.hidden = !lot.officeReturnBatch;
+    returnPackingButton.dataset.lotId = lot.officeReturnBatch ? lot.id : "";
+  }
   if (!historyDialog.open) historyDialog.showModal();
 }
 
