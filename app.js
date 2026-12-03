@@ -950,7 +950,7 @@ document.getElementById("merge-job-cards-form")?.addEventListener("submit", merg
 document.getElementById("move-job-items-form")?.addEventListener("submit", mergeSelectedItemsIntoJobCard);
 document.getElementById("close-move-job-items")?.addEventListener("click", closeMoveSelectedJobItemsDialog);
 document.getElementById("cancel-move-job-items")?.addEventListener("click", closeMoveSelectedJobItemsDialog);
-document.getElementById("move-job-items-target-search")?.addEventListener("input", renderMoveItemDestinationOptions);
+document.getElementById("move-job-items-target-search")?.addEventListener("input", debounceInput(renderMoveItemDestinationOptions, 90));
 
 document.querySelectorAll("[data-design-page]").forEach((button) => {
   button.addEventListener("click", () => switchDesignPage(button.dataset.designPage));
@@ -21733,17 +21733,54 @@ function applyJobCardMergeWeightPolicy({
 }
 
 function moveJobItemDestinationJobs(sourceJobNumber = "") {
-  return groupedJobOrders()
-    .filter((job) => job.jobNumber && job.jobNumber !== sourceJobNumber)
+  const jobs = new Map();
+  (state.orders || []).forEach((order) => {
+    if (order.hiddenFromJobOrders) return;
+    const jobNumber = mergeJobNumber(order);
+    if (!jobNumber || jobNumber === sourceJobNumber) return;
+    if (!jobs.has(jobNumber)) {
+      jobs.set(jobNumber, {
+        jobNumber,
+        orders: [],
+        customer: order.customer || "-",
+        categorySet: new Set(),
+        statusSet: new Set(),
+        searchParts: [jobNumber, order.customer || ""],
+      });
+    }
+    const job = jobs.get(jobNumber);
+    job.orders.push(order);
+    job.categorySet.add(order.category || "-");
+    job.statusSet.add(order.status || "-");
+    job.searchParts.push(
+      order.productionNo,
+      order.designNumber,
+      order.designNo,
+      order.item,
+      order.category,
+      order.status,
+    );
+  });
+  return [...jobs.values()]
+    .map((job) => ({
+      jobNumber: job.jobNumber,
+      orders: job.orders,
+      customer: job.customer,
+      categories: [...job.categorySet].join(", "),
+      status: job.statusSet.size === 1 ? [...job.statusSet][0] : "Mixed",
+      completed: job.orders.every(isCompletedOrder),
+      searchText: normalizeSearchText(job.searchParts.filter(Boolean).join(" ")),
+    }))
     .sort((left, right) => {
-      const leftCompleted = left.orders?.every(isCompletedOrder) ? 1 : 0;
-      const rightCompleted = right.orders?.every(isCompletedOrder) ? 1 : 0;
+      const leftCompleted = left.completed ? 1 : 0;
+      const rightCompleted = right.completed ? 1 : 0;
       if (leftCompleted !== rightCompleted) return leftCompleted - rightCompleted;
       return String(right.jobNumber).localeCompare(String(left.jobNumber), undefined, { numeric: true });
     });
 }
 
 function moveItemDestinationSearchText(job = {}) {
+  if (job.searchText) return job.searchText;
   return normalizeSearchText([
     job.jobNumber,
     job.customer,
@@ -21877,6 +21914,32 @@ function refreshMovedItemJobReference(record, selectedOrderIds, sourceJobNumber,
   return changed;
 }
 
+function syncMovedItemSettingJobReferences(lots = [], movedAt = "") {
+  const lotsById = new Map((lots || []).filter((lot) => lot?.id).map((lot) => [lot.id, lot]));
+  if (!lotsById.size) return 0;
+  let updated = 0;
+  (state.settingManagerEntries || []).forEach((entry) => {
+    const lot = lotsById.get(entry.lotId);
+    if (!lot) return;
+    const nextJobNumber = lot.orderNumber || entry.jobNumber || "";
+    if (entry.jobNumber === nextJobNumber) return;
+    entry.jobNumber = nextJobNumber;
+    entry.jobCardItemsMovedAt = movedAt;
+    updated += 1;
+  });
+  return updated;
+}
+
+function allowTransferUiToPaint() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== "function") {
+      setTimeout(resolve, 0);
+      return;
+    }
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+}
+
 async function mergeSelectedItemsIntoJobCard(event) {
   event.preventDefault();
   if (!requireMergeSplitJobCardsPermission()) return;
@@ -21916,18 +21979,27 @@ async function mergeSelectedItemsIntoJobCard(event) {
     : `${sourceJobNumber} will keep ${sourceOrders.length - selectedOrders.length} item(s).`;
   if (!confirm(`Transfer ${selectedOrders.length} selected item(s) from ${sourceJobNumber} to ${targetJobNumber}?\n\nPR: ${selectedLabels}\n${sourceResult}\n\nOnly the Job Card number will change. PR numbers, weights, departments, transfers, bills, and item status remain unchanged.`)) return;
 
-  const rollback = {
-    orders: structuredClone(state.orders || []),
-    lots: structuredClone(state.lots || []),
-    bills: structuredClone(state.bills || []),
-    safeItems: structuredClone(state.safeItems || []),
-    safeDepartmentIssues: structuredClone(state.safeDepartmentIssues || []),
-    safeDepartmentReturns: structuredClone(state.safeDepartmentReturns || []),
-    productionNonGoldIssues: structuredClone(state.productionNonGoldIssues || []),
-    settingManagerEntries: structuredClone(state.settingManagerEntries || []),
-    factoryLedger: structuredClone(state.factoryLedger || []),
-    ledger: structuredClone(state.ledger || []),
-  };
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = "Transferring Items...";
+  }
+  await allowTransferUiToPaint();
+  const transferStartedAt = performance.now();
+  const transferStateKeys = [
+    "orders",
+    "lots",
+    "bills",
+    "safeItems",
+    "safeDepartmentIssues",
+    "safeDepartmentReturns",
+    "productionNonGoldIssues",
+    "settingManagerEntries",
+    "factoryLedger",
+    "ledger",
+  ];
+  const rollbackSource = lastLocallyPersistedState || Object.fromEntries(
+    transferStateKeys.map((key) => [key, structuredClone(state[key] || [])]),
+  );
   const movedAt = new Date().toISOString();
   const movedBy = currentUser?.name || currentUser?.id || "ERP User";
   const appliedWeightSummary = applyJobCardMergeWeightPolicy({
@@ -21956,11 +22028,13 @@ async function mergeSelectedItemsIntoJobCard(event) {
     order.jobCardMergeWeightMode = "transfer";
   });
 
+  const affectedLots = [];
   (state.lots || []).filter((lot) => !lot.manualResetHistoricalAt && !lot.inventoryResetArchivedAt).forEach((lot) => {
     const lotOrderIds = getLotOrderIds(lot);
     const linkedToMovedItem = lotOrderIds.some((orderId) => selectedOrderIds.has(orderId));
     const sourceOnlyFallback = sourceWillBeEmpty && !lotOrderIds.length && lot.orderNumber === sourceJobNumber;
     if (!linkedToMovedItem && !sourceOnlyFallback) return;
+    affectedLots.push(lot);
     lot.orderNumber = lotOrderIds.length
       ? (lotOrderNumberFromIds(lotOrderIds, targetJobNumber) || targetJobNumber)
       : targetJobNumber;
@@ -22006,10 +22080,7 @@ async function mergeSelectedItemsIntoJobCard(event) {
   const settingLotRejoinResult = weightMode === "add"
     ? rejoinEligibleSettingSplitLotsForJobCard(targetJobNumber, movedAt)
     : { count: 0, skipped: 0, sourceLotNumbers: [], targetLotNumbers: [], reasons: [] };
-  const settingWeightSyncCount = syncSettingEntriesForUpdatedStoneOrders(
-    [...destinationOrders, ...selectedOrders],
-    `Job Card item transfer ${sourceJobNumber} to ${targetJobNumber}`,
-  );
+  const settingWeightSyncCount = syncMovedItemSettingJobReferences(affectedLots, movedAt);
   state.ledger = state.ledger || [];
   state.ledger.unshift({
     id: crypto.randomUUID(),
@@ -22033,43 +22104,36 @@ async function mergeSelectedItemsIntoJobCard(event) {
     reference: `${selectedOrders.length} selected item(s) transferred from ${sourceJobNumber} to ${targetJobNumber}; PR identity and physical production stock preserved (${jobCardMergeWeightSummaryText(appliedWeightSummary)}); ${settingWeightSyncCount} Setting lot/entry weight record(s) synchronized.`,
   });
 
-  if (submitButton) {
-    submitButton.disabled = true;
-    submitButton.textContent = "Saving Items...";
-  }
-  const savedLocally = saveState({ alertOnFailure: true, context: `Move selected items to ${targetJobNumber}` });
+  if (submitButton) submitButton.textContent = "Saving Items...";
+  const savedLocally = saveState({
+    alertOnFailure: true,
+    context: `Move selected items to ${targetJobNumber}`,
+    changedStateKeys: transferStateKeys,
+    skipFineSheetSnapshot: true,
+  });
   if (!savedLocally) {
-    Object.entries(rollback).forEach(([key, value]) => { state[key] = value; });
+    transferStateKeys.forEach((key) => {
+      state[key] = structuredClone(rollbackSource[key] || []);
+    });
     if (submitButton) {
       submitButton.disabled = false;
       submitButton.textContent = "Transfer Selected Item";
     }
     return;
   }
-  const remainingSourceOrders = state.orders.filter((order) => mergeJobNumber(order) === sourceJobNumber);
-  const updatedDestinationOrders = state.orders.filter((order) => mergeJobNumber(order) === targetJobNumber);
-  backupRecentJobOrders([...remainingSourceOrders, ...updatedDestinationOrders]);
-  if (submitButton) submitButton.textContent = "Saving To Cloud...";
-  const savedToCloud = await saveJobOrderToCloudNow();
-  closeMoveSelectedJobItemsDialog();
-  document.getElementById("order-dialog")?.close();
-  render();
-  switchOrderPage("active");
-  openJobOrder(targetJobNumber, "all");
+  backupRecentJobOrders(selectedOrders);
   if (submitButton) {
     submitButton.disabled = false;
     submitButton.textContent = "Transfer Selected Item";
   }
-  const cloudMessage = savedToCloud
-    ? "Saved on this laptop and confirmed in Supabase cloud."
-    : "Saved safely on this laptop; cloud sync will retry automatically.";
-  const settingRejoinMessage = settingLotRejoinResult.count
-    ? `${settingLotRejoinResult.count} free Setting sub-lot(s) (${settingLotRejoinResult.sourceLotNumbers.join(", ")}) were rejoined into ${settingLotRejoinResult.targetLotNumbers.join(", ")}.\n`
-    : "";
-  const settingPendingMessage = settingLotRejoinResult.skipped
-    ? `${settingLotRejoinResult.skipped} Setting sub-lot(s) remain separate because they are still with a setter or cannot be safely combined.\n`
-    : "";
-  alert(`${selectedOrders.length} item(s) transferred to ${targetJobNumber}.\n\nPR numbers, weights, production status, and full history were preserved.\n${settingWeightSyncCount ? `${settingWeightSyncCount} active or recorded Setting lot weight record(s) were synchronized.\n` : ""}${sourceResult}\n\n${cloudMessage}`);
+  closeMoveSelectedJobItemsDialog();
+  document.getElementById("order-dialog")?.close();
+  withRenderCache(() => renderOrders());
+  switchOrderPage("active");
+  openJobOrder(targetJobNumber, "all");
+  setTimeout(() => { void saveJobOrderToCloudNow(); }, 0);
+  console.info(`Transfer Selected Item completed locally in ${Math.round(performance.now() - transferStartedAt)} ms.`);
+  alert(`${selectedOrders.length} item(s) transferred to ${targetJobNumber}.\n\nPR numbers, weights, production status, and full history were preserved.\n${settingWeightSyncCount ? `${settingWeightSyncCount} linked Setting reference(s) were updated.\n` : ""}${sourceResult}\n\nSaved safely on this laptop. Cloud sync continues automatically.`);
 }
 
 function splitLotNetWeight(grossWeight, waxStoneWeight = 0, handStoneWeight = 0) {
