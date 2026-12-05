@@ -1,0 +1,12 @@
+KHUSHALI JEWELLS MANUFACTURING ERP - v786
+
+FACTORY OUT NON-GOLD CORRECTION
+
+- Factory Out now accepts the final Bill composition without requiring fresh matching stock in the Loose Non-Gold Shelf.
+- Stone already introduced through Casting or Setting is treated as embedded in the product.
+- Known source links are retained for audit.
+- Missing links in older, split, merged or returned lots no longer block Factory Out or consume unrelated loose stock.
+- Final Bill non-gold is accounted exactly once when the Bill leaves the factory.
+- The correction applies to both single-bill and multiple-bill Factory Out.
+
+No Supabase SQL change is required.

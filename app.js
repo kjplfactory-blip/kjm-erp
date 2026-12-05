@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v785";
+const APP_VERSION = "v786";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -18924,23 +18924,44 @@ function consumeBillNonGoldFromLooseShelf(source = state, bill = {}, lot = {}) {
   if (bill.nonGoldShelfConsumption?.posted) return bill.nonGoldShelfConsumption;
   const demandLines = billFactoryOutNonGoldLines(source, bill, lot);
   const embeddedCredit = billEmbeddedNonGoldCreditLines(source, bill, lot, demandLines);
-  const looseConsumption = consumeLooseNonGoldDemandLines(source, embeddedCredit.looseDemandLines, {
-    sourceType: "bill-factory-out",
-    sourceId: bill.id,
+  const postedAt = new Date().toISOString();
+  const finalBillCreditLines = embeddedCredit.looseDemandLines.map((line) => ({
+    ...line,
+    sourceType: "bill-final-embedded-composition",
+    sourceId: bill.id || "",
     reference: bill.billNo || "Bill Factory Out",
-    date: bill.billDate || today(),
-  });
+  }));
+  const finalBillCreditTotal = Number(weight3(finalBillCreditLines.reduce(
+    (total, line) => total + Number(line.weight || 0),
+    0,
+  )));
+  const expectedTotal = Number(weight3(demandLines.reduce(
+    (total, line) => total + Number(line.weight || 0),
+    0,
+  )));
   const consumption = {
-    ...looseConsumption,
+    posted: true,
+    sourceMode: "direct",
+    postedAt,
+    updatedAt: postedAt,
+    sourceType: "bill-factory-out-final-composition",
+    sourceId: bill.id || "",
+    reference: bill.billNo || "Bill Factory Out",
+    lines: [],
+    total: 0,
     billNo: bill.billNo || "",
     billDate: bill.billDate || today(),
     lotId: lot.id || bill.lotId || "",
     jobNumber: lot.orderNumber || bill.jobNumber || "",
-    embeddedCreditLines: embeddedCredit.credits,
-    embeddedCreditTotal: embeddedCredit.total,
+    embeddedCreditLines: [...embeddedCredit.credits, ...finalBillCreditLines],
+    recognizedEmbeddedCreditLines: embeddedCredit.credits,
+    recognizedEmbeddedCreditTotal: embeddedCredit.total,
+    finalBillEmbeddedCreditLines: finalBillCreditLines,
+    finalBillEmbeddedCreditTotal: finalBillCreditTotal,
+    embeddedCreditTotal: expectedTotal,
     demandLines,
-    expectedTotal: Number(weight3(demandLines.reduce((total, line) => total + Number(line.weight || 0), 0))),
-    accountedTotal: Number(weight3(looseConsumption.total + embeddedCredit.total)),
+    expectedTotal,
+    accountedTotal: expectedTotal,
   };
   bill.nonGoldShelfConsumption = consumption;
   return consumption;
@@ -53386,7 +53407,7 @@ function factoryOutBillSummaryHtml(record) {
   const { bill, lot, totals } = record;
   const demandLines = billFactoryOutNonGoldLines(state, bill, lot);
   const sourcePlan = billEmbeddedNonGoldCreditLines(state, bill, lot, demandLines);
-  const looseAtFactoryOut = Number(weight3(sourcePlan.looseDemandLines.reduce((total, line) => total + Number(line.weight || 0), 0)));
+  const finalBillComposition = Number(weight3(sourcePlan.looseDemandLines.reduce((total, line) => total + Number(line.weight || 0), 0)));
   const cards = [
     ["Destination", KJPL_OFFICE_VENDOR_NAME],
     ["Items", totals.pieces],
@@ -53398,8 +53419,8 @@ function factoryOutBillSummaryHtml(record) {
     ["Spring", gram(totals.springWeight)],
     ["Other", gram(totals.otherNonGoldWeight)],
     ["Total Non-Gold", gram(totals.reducedWeight)],
-    ["Already Embedded", gram(sourcePlan.total)],
-    ["Loose Shelf At Factory Out", gram(looseAtFactoryOut)],
+    ["Source Linked", gram(sourcePlan.total)],
+    ["Final Bill Composition", gram(finalBillComposition)],
     ["Net Weight", gram(totals.netWeight)],
   ];
   return `

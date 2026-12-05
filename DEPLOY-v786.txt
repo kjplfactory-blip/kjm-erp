@@ -1,0 +1,10 @@
+DEPLOY APP v786
+
+1. Upload the complete contents of this folder to the existing GitHub repository.
+2. Replace the old files when asked.
+3. Commit and push the changes.
+4. Wait for GitHub Pages deployment to complete.
+5. Open the live ERP and confirm the badge shows App v786.
+6. Refresh each laptop once. Existing ERP data remains in Supabase and local safety storage.
+
+No SQL file needs to be run for this update.

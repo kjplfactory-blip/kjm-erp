@@ -1,5 +1,559 @@
 KHUSHALI JEWELLS MANUFACTURING
-App version: v705
+App version: v783
+Updated: 2026-12-01 IST
+
+V783 LARGE-STORAGE RECOVERY JOURNAL
+- Changed Job Card, Bill and inventory records are now journaled in large browser storage before cloud synchronization.
+- A small fast journal copy is retained only while it fits safely in browser local storage.
+- When small browser storage is full, saving continues through IndexedDB instead of blocking the open form.
+- The newest protected journal is restored before Supabase loading starts, preventing cloud refresh from hiding unsent laptop work.
+- Completed cloud journals leave a newer empty marker so older queued records cannot reappear after reload.
+- The main ERP local safety copy and the change journal remain independent and protected.
+- Existing ERP records, calculations and Supabase schema are unchanged.
+- No SQL update is required.
+
+Previous release:
+App version: v782
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v781
+
+V781 FAST COMBINED TAG PRINTING
+- Multi-Bill Tags now prepares one reusable item snapshot when the window opens.
+- Search and checkbox selection no longer rebuild every generated Bill.
+- Tags use a lightweight saved-Bill payload and skip packing-list-only calculations.
+- Each item and barcode is generated once, then reused for the required second tag copy.
+- Barcode SVGs render as reusable images, substantially reducing print DOM size.
+- Print preview waits for barcode decoding and page layout readiness.
+- Printed-status persistence is limited to Lots and Bills and skips Fine Sheet snapshot work.
+- Tag content, two-copy output, customer colour, A4/A6 dimensions and existing data remain unchanged.
+- No Supabase SQL is required.
+
+Previous release:
+App version: v780
+
+V780 OWNER-AUTHORIZED STONE MASTER RELOAD
+- Refresh Weights From Stone Master and Get From Design + Stone Master now remain available after a PR stone entry has been edited.
+- The current Owner password is required every time either master-data action is used, including from an Owner login.
+- Get From Design + Stone Master replaces normal PR rows with the latest matching Design Master sub-item rows.
+- Stone Master is the final authority for matching Type, Shape and Size weight-per-piece values.
+- Manual Additional Stone and PR-added fitting-accessory rows are preserved during a Design + Stone Master reload.
+- Changed PR stone totals continue to synchronize with Setting, Filing and pending Bill calculations.
+- Finalized Bills remain protected from automatic stone changes.
+- Every authorized reload is recorded in the existing PR stone edit history.
+- Existing ERP data remains unchanged until an authorized reload is deliberately confirmed.
+- No Supabase SQL is required.
+
+Previous release:
+App version: v779
+
+V779 BILL-WIDE STONE MASTER UPDATE
+- Every editable Bill now has one Update All Stone Data button.
+- The complete Bill is matched against Stone Master by Type, Shape and Size in one operation.
+- Matching rows receive the latest Stone Master code, weight per piece and recalculated total weight.
+- Unmatched rows and Additional Stone weights remain unchanged, preventing accidental data loss.
+- Bill stone weight, total non-gold, Net Weight and totals recalculate once after the bulk update.
+- Pending Bills save the result to the protected Bill draft automatically.
+- Generated Bills require Owner or Manager and change only after explicit confirmation; automatic Stone Master changes still cannot alter them.
+- Setting and Filing linked stone balances are synchronized for changed PR items.
+- The result shows matched, changed and unmatched row counts.
+- Existing Bills are not changed automatically, and no Supabase SQL is required.
+
+Previous release:
+App version: v778
+
+V778 PR ITEM AUDIT AND DAILY HAND STONE LOG
+- Every PR item now has a LOG button in Job Card details.
+- LOG opens a full-screen, read-only chronological history without leaving the open PR screen.
+- The history reconstructs Job creation, stone changes, Setting return, fitting accessory changes, department transfers, Bill creation and final Bill snapshot.
+- Every recorded event shows date/time, staff, login account, role, source, before/after values, change and saved stone rows.
+- PR Audit can be downloaded as a multi-page PDF.
+- Daily Hand Stone PDF separates Setting returns, Production edits and Bill-stage snapshots and identifies the responsible login.
+- Owner and Manager can download the Daily Hand Stone PDF beside Close Day.
+- An active Owner or Manager session checks at 6:30 PM and downloads the report once for that date; Close Day also downloads it.
+- New Bill and Setting records now preserve creator/updater audit identity for future logs.
+- Existing Bills, stone calculations, saved ERP data and Supabase schema remain unchanged.
+- No Supabase SQL is required.
+
+Previous release:
+App version: v777
+
+V777 COMBINED PACKING LIST PR CARDS
+- Combined Packing List PDF now follows the same visual structure as the individual Packing List.
+- Every PR item is printed inside its own bordered card with item weights and complete stone rows.
+- PR cards use the same blue packing-list styling and are never split across two pages.
+- Every selected Bill begins clearly on a new landscape A4 page; long Bills continue with repeated Bill references.
+- Existing Bills, packing calculations, single-Bill printing and saved ERP data remain unchanged.
+- No Supabase SQL is required.
+
+Previous release:
+App version: v776
+
+V776 COMBINED PACKING LIST PDF LOADER REPAIR
+- The PDF engine is now stored beside index.html as pdf-lib.min.js so live hosting does not depend on a nested vendor path.
+- Combined Packing List PDF automatically retries the root file and the previous vendor path if the initial dependency request is missed.
+- The live error "PDF component is not loaded" is replaced with a clear deployment message only if both files are unavailable.
+- Combined PDF content, Bill calculations and saved ERP data remain unchanged.
+- No Supabase SQL is required.
+
+Previous release:
+App version: v775
+
+V775 COMBINED PACKING LIST PDF
+- The Combine Bills dialog can download one Packing List PDF for all selected generated Bills.
+- The PDF includes Bill/customer references, summary weights, individual item details, adjusted stone rows, item stone totals, remarks and page numbers.
+- Every selected Bill starts on a new landscape A4 page; longer Bills continue automatically on additional pages.
+- Existing combined Excel export, single-Bill packing list, calculations and saved data remain unchanged.
+- PDF generation works locally without internet access and no Supabase SQL is required.
+
+Previous release:
+App version: v774
+
+V774 TAG DETAIL SEQUENCE
+- Bill tags show item details in this order: GW, NW, ST WT, ST PC, SW ST WT, CLR ST WT, BB, MOTI, MOP, SPRING and OTHER.
+- Tag values and all Bill calculations remain unchanged; only their printed order and compact labels changed.
+- A4 and A6 tag print sizes remain unchanged.
+- Existing data remains compatible and no Supabase SQL is required.
+
+Previous release:
+App version: v773
+
+V773 CLEAN PACKING LIST AND BILL VIEW
+- Packing-list stone details show Group, Type, Shape, Size, Pieces and Total Weight without the Wt/Pc column.
+- Bill calculation and automatic-adjustment explanations are no longer displayed in the Bill window.
+- All existing stone, non-gold, wastage and fine-weight calculations continue unchanged in the background.
+- Existing data remains compatible and no Supabase SQL is required.
+
+Previous release:
+App version: v772
+
+V772 BILL FITTING VERIFICATION AND TAG STONE PIECES
+- Bill tags show total stone pieces from the saved Bill snapshot.
+- Total pieces include main-item and fitting-accessory stone rows, with accessory quantity already applied.
+- Bill rows show image verification buttons for every linked fitting design.
+- Pending Bills include a precautionary Update Stone Entry control; finalized Bill snapshots stay locked.
+- Existing data remains compatible and no Supabase SQL is required.
+
+Previous release:
+App version: v771
+
+V771 PRODUCTION STONE BULK SETTING CHANGE
+- Production Stone Entry can change the current PR or complete Job Card from Wax to Hand setting.
+- Stone pieces and weights are preserved while setting stage, audits and downstream production records are synchronized.
+
+Previous release:
+App version: v769
+
+V769 ASSOCIATED NON-GOLD TRANSFER AND WIP GOLD ISSUE
+- Receive Or Transfer Multiple Items now carries the selected holding's Stone, Black Beads, Moti, MOP, Spring and Other composition with its GW.
+- A full holding transfer carries the complete saved component breakup automatically.
+- A partial transfer suggests each component proportionally; the operator can open the component summary and correct the weights before saving.
+- Direct department transfers create matching OUT and IN records with the same GW and associated non-gold composition, without adding an unnecessary Safe entry.
+- Safe returns preserve the component breakup and their original Job Card link, when one exists.
+- Unlinked WIP and accessory holdings containing non-gold are now available as Issue Gold sources.
+- Issue Gold moves the selected WIP's associated composition into the new lot and only uses Loose Stone for any remaining Job Card stone requirement.
+- Global non-gold stock is not deducted again during an internal department transfer.
+- Existing Job Cards, Bills, stock and history are preserved. No Supabase SQL change is required.
+
+Previous release:
+App version: v768
+
+V768 COMBINED STONE ADJUSTMENT IN GOLD ISSUE
+- Gold Issue now requires a clear choice: Adjust Wax Stone Only or Adjust Wax + Hand Stone.
+- Net Gold is calculated from the selected combined stone adjustment.
+- Stored source stone is consumed first; any remaining required stone uses the existing Loose Non-Gold Shelf compatibility flow.
+- Wax and Hand remain separate on the production lot so later Setting calculations do not double-count Hand Stone.
+- The selected method, Wax weight, Hand weight, combined Stone weight, and resulting Net Gold are saved in Gold Issue history.
+- Owner / Manager Gold Issue correction preserves the saved adjustment method.
+- Existing Gold Issue records, Job Cards, Bills, stock, and transfer history are unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v767
+
+V767 USB BARCODE SCANNER
+- Added global support for USB keyboard-wedge barcode scanners.
+- Scan a PR, ERP barcode, QR payload or HUID from any ERP page to open the full product-details window automatically.
+- Both Enter and Tab scanner suffixes are supported.
+- Scanner input is detected by hardware-speed timing so ordinary human typing continues normally.
+- If a form field has focus, its original value is restored after the scan so product scanning does not damage form entries.
+- Existing camera scanning remains available and uses the same product lookup and permission checks.
+- Scanning is view-only and does not create or modify ERP stock, production, Office or Bill records.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v766
+
+V766 CUSTOMER ORDER JOB CARD
+- Added a Customer Order Job Card tile to the main Job Order screen.
+- Customer Job Cards remain visible in the normal Job Order list.
+- The separate customer list excludes KJPL-STOCK and completed jobs.
+- Customer Job Cards are sorted automatically with the earliest due date first.
+- More than 10 days remaining uses blue, 8 to 10 days green, 4 to 7 days yellow, 2 to 3 days orange, and 1 day/due today/overdue red.
+- Added customer Job Card search, result count and pagination.
+- Every row retains the existing Open, Edit and permission-controlled Delete actions.
+- Existing Job Cards and production data are unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v765
+
+V765 CLEAN 52.5 MM X 25 MM BILL TAGS
+- Bill tags retain the existing 52.5 mm x 25 mm physical size in both A4 and A6 printing.
+- Customer name has a dedicated line with automatic sizing for long names.
+- Job and Bill references are separated so they remain readable.
+- The weight grid shows GW, NET, SW, CLR, ST TOTAL, BB, MOTI, MOP, SPRING and OTHER.
+- ST TOTAL uses the existing Bill stone breakdown, where SW plus CLR equals Total Stone.
+- The denser grid and barcode are resized to fit cleanly without changing saved Bill values.
+- Customer-order red tag styling remains unchanged.
+- Existing Bills, inventory and calculations are unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v764
+
+V764 COLOUR-GROUPED EXCEL WORKBOOKS
+- Excel headers are colour grouped so Bill references, item details, GW, non-gold, stone, calculated weights and status fields are easy to identify.
+- Report titles span the full table width and total rows are highlighted.
+- All item cells use clear borders and weight values retain three-decimal formatting.
+- The actual heading row remains visible while scrolling, including workbooks with title and information rows.
+- Filters are enabled on every generated table.
+- Existing Bills, inventory and calculations are unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v763
+
+V763 COMPLETE NON-GOLD EXCEL BREAKDOWN
+- Every Bill Excel workbook now separates Black Beads, Moti, MOP, SW Stone, Colour Stone, Total Stone, Spring and Other non-gold weights.
+- Total Non-Gold remains available beside the category values for checking.
+- The same category breakdown is included in individual Bill, all Bills, selected/combined Bills, date-range and purity-summary workbooks.
+- Existing Bills, stock, stone entries and saved totals are unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v762
+
+V762 MOP NON-GOLD AND PB SIZE
+- MOP is a separate non-gold category in the central shelf, department issue/receive, returns, and control views.
+- Bill items provide a manual MOP weight field and include MOP once in Total Non-Gold, Net Weight and fine-stock adjustment.
+- Packing List, Bill print, Factory Out, Office details, tags and Excel exports show MOP separately.
+- Category PB now enables the normal Size field in Job Order and Bill.
+- Existing records remain unchanged; missing MOP values are treated as zero.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v761
+
+V761 PACKING LIST STONE ROW REPAIR
+- Packing Lists now reconstruct missing Type, Shape, Size, Pieces, Wt/Pc and Total Weight rows from the linked PR Production Stone Entry.
+- This repairs finalized Bills created before the row snapshot was introduced in v760.
+- Reconstructed rows are balanced against the Bill's already saved SW, Colour and Total Stone weights, so the printed details match the Bill exactly.
+- Finalized Bill totals remain locked and are never recalculated or overwritten.
+- If the linked PR entry is unavailable, the Packing List reconstructs rows from the Bill's saved piece description before using a final total-only fallback.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v760
+
+V760 PACKING LIST STONE DETAILS
+- Packing List shows stone details separately for every Bill item: Group, Type, Shape, Size, Pieces, Wt/Pc and Total Weight.
+- New finalized Bills save the printable stone rows as part of the immutable Bill snapshot.
+- Each printed row is proportionately balanced so SW, Colour and Total Stone exactly match the Bill's saved adjusted weights.
+- Real Diamond remains at 100% and retains its saved piece details with manually entered actual weight.
+- Stone difference, raw weight and adjustment calculations remain hidden.
+- Historical Bills without row snapshots show their saved piece description and saved SW/Colour totals without reading newer master data.
+- No Supabase SQL change is required.
+
+V759 FINAL BILL STONE SNAPSHOT
+- A finalized Bill keeps its saved SW Stone, Colour Stone, Total Stone, piece count and stone-row details as an immutable snapshot.
+- Later changes in the PR item, Design Master or Stone Master do not alter a finalized Bill.
+- Pending unsaved Bills continue to follow the latest PR stone entry automatically.
+- Reopening a finalized Bill to edit another field does not refresh its stone values.
+- Existing generated Bills immediately use their saved stone values without recalculation.
+- No Supabase SQL change is required.
+
+V758 HIDDEN STONE ADJUSTMENT
+- Stone Difference is no longer shown in the Bill form, item rows, totals, Bill print or Packing List.
+- SW Stone, Colour Stone and Total Stone remain visible.
+- The capped American Diamond adjustment remains calculated and saved in the background.
+- Bills generated before v757 keep their saved values and are not recalculated.
+- No Supabase SQL change is required.
+
+V757 BILL STONE WEIGHT BREAKDOWN
+- New Bills show SW Stone, Colour Stone, Total Stone and Stone Difference separately for every PR item and in Bill totals.
+- American Diamond starts from 96% billing weight but limits the reduction to 0.025 g per 1 g of combined SW + Colour stone, producing an effective maximum adjustment of 2.5%.
+- Additional Stone Weight is included in Colour Stone Weight for American Diamond.
+- Real Diamond remains at 100% billing weight with zero Stone Difference.
+- SW Stone + Colour Stone always equals the saved Total Stone billing deduction.
+- Bill print and Packing List include the same stone breakdown.
+- Bills generated before v757 keep their saved stone weight and are not recalculated or migrated.
+- No Supabase SQL change is required.
+
+V756 BILL REMARK CELL
+- The Bill form now has a clearly visible full-width Bill Remark writing cell.
+- Bill remarks remain protected in automatic drafts and are restored when the Bill is reopened.
+- The saved remark continues to appear in Bill view, Bill print, Packing List and linked Factory Out details.
+- Existing Bill remarks remain unchanged and all Bill weight calculations are untouched.
+- No Supabase SQL change is required.
+
+V755 PR STONE ENTRY TO DESIGN MASTER
+- Production Stone Entry now includes Upload PR Stone Entry To Design Master.
+- The action requires the PR stone plan to be saved first and asks for confirmation before changing Design Master.
+- Corrected regular stone rows replace only the matching design subcategory rows, such as CM, CME, CMB, CL or CG.
+- Other design subcategories, other PR items and all existing Bills remain unchanged.
+- Type, shape, size, pieces, weight per piece, total weight, setting type, manufacturing stage, colour stone data and fitting references are preserved.
+- Additional Stone Weight remains PR-specific and is never uploaded to Design Master.
+- Design Master records the source PR, Job Card, operator, login and date-time in a bounded update history.
+- Future PR items created from the corrected Design Master use the saved setting type and manufacturing stage.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v754
+
+V754 HISTORICAL BILL PROTECTION
+- Bills already generated before v754 keep their saved item weights and totals exactly as recorded.
+- Existing Bills are excluded from automatic Production Stone Entry recalculation.
+- Opening or viewing an existing Bill does not apply the new American Diamond rule.
+- Authorized edits to an existing Bill preserve its original stone-calculation generation.
+- Only Bills first generated in v754 or later receive the capped American Diamond calculation and automatic stone sync.
+- No existing Bill, factory ledger entry, stock entry or ERP data is migrated.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v753
+
+V753 AMERICAN DIAMOND ADJUSTMENT CAP
+- American Diamond billing now limits the stone adjustment to 0.025 g per 1 g of actual stone weight.
+- The normal 4% adjustment is compared with the 2.5% maximum and the lower adjustment is applied.
+- American Diamond Bill Stone Weight is therefore 97.5% of actual stone weight.
+- Real Diamond remains at 100% of its manually entered actual weight.
+- Active and newly created Bills use the new calculation automatically.
+- Factory Out and historical reference Bills keep their previously saved stone values.
+- Existing ERP data, permissions and workflows are preserved.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v752
+
+V752 AUTOMATIC BILL STONE ENTRY SYNC
+- Bill now catches the latest Production Stone Entry automatically while the Bill window is open.
+- Stone weight, total non-gold and net weight recalculate without pressing Refresh Stone Entry.
+- Every protected Bill draft and final Bill save performs one final latest-stone check before saving.
+- The manual Refresh Stone Entry button has been removed from Bill items.
+- Non-job-card WIP items remain manual because they have no linked PR stone entry.
+- Factory Out and reference bills remain frozen as historical records.
+- Existing ERP data, permissions and workflows are preserved.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v751
+
+V751 PR ITEM DESIGN VIEW
+- Every opened PR item now includes a View Design button.
+- View Design opens the linked Design Master image in the existing full-screen viewer.
+- PR items can resolve the image from the saved Design ID or matching design details.
+- A clear message is shown when no Design Master image is linked or synced.
+- Setting Manager can view the design while the remaining Job Card details stay read only.
+- Existing ERP data, calculations, permissions and workflows are preserved.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v750
+
+V750 QUIET AMERICAN DIAMOND BILLING
+- Removed the American Diamond 96% explanatory message from Production Stone Entry.
+- Diamond badges now show only American Diamond or Real Diamond without a visible billing percentage.
+- The American Diamond 96% calculation remains active in the background.
+- Existing bills and saved stone weights are unchanged.
+- Existing ERP data, calculations, permissions and workflows are preserved.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v749
+
+V749 SCROLLABLE PRODUCTION STONE ENTRY
+- Production Stone Entry now uses one clear full-screen vertical scrollbar.
+- Every stone row can be reviewed by scrolling the complete page instead of using a cramped nested table scrollbar.
+- The cropped Stone Chart remains visible beside the stone rows on desktop and moves above them on smaller screens.
+- A wider blue scrollbar and stable scrollbar space make the scroll position easy to see.
+- Save controls remain after the complete stone list and no longer cover the final rows.
+- Existing ERP data, calculations, permissions and workflows are preserved.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v748
+
+V748 FAST LOGIN AND DASHBOARD RESPONSE
+- Login no longer rebuilds the complete Office item collection for every Job Card while opening the dashboard.
+- Dashboard calculations now share one short-lived render cache, including direct dashboard and task-tile openings.
+- The hidden 500-row login-history table is created only when Owner opens Login Details.
+- Login auditing saves only the login-history change and skips unrelated Fine Sheet snapshot work.
+- Existing ERP data, calculations, user access, workflows and Supabase records are preserved.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v747
+
+V747 AMERICAN DIAMOND AND REAL DIAMOND BILLING
+- American Diamond remains the default for every PR item.
+- American Diamond billing uses 96% of the actual production stone weight.
+- Real Diamond keeps type, shape, size and number of pieces visible in Production Stone Entry.
+- Real Diamond actual weight is entered manually once in Additional Weight and billing uses 100% of that weight.
+- Real Diamond row weights are count-only, preventing the manual actual weight from being counted twice.
+- Real Diamond is saved one PR item at a time so every item has its own verified actual diamond weight.
+- Bill items show the Diamond Type, applied percentage and piece breakdown.
+- Previously saved bills retain their saved stone weight and percentage.
+- Existing ERP data is preserved and no Supabase SQL change is required.
+
+Previous release:
+App version: v746
+
+V746 SPECIAL FITTING PIECE QUANTITY CORRECTION
+- Every fitting design row in a Special Fitting Job Card now has Edit No. of Pcs.
+- The corrected quantity recalculates total fitting stone, Job Card totals and available balance immediately.
+- Quantity cannot be reduced below fitting pieces already transferred to PR items.
+- Existing linked PR fitting-stone allocations refresh without changing Design Master.
+- Every correction records the old quantity, new quantity, operator and timestamp.
+- Existing ERP data is preserved and no Supabase SQL change is required.
+
+Previous release:
+App version: v745
+
+V745 COLOUR-STONE PR NAMES + CLEAR JOB BAG REMARKS + FITTING SEARCH
+- Production Stone Entry now has a Colour Stone checkbox and postfix selector on every regular stone row.
+- Ruby, Emerald and Blue Sapphire automatically suggest R, E and BS; Other accepts a manual postfix.
+- Multiple colour stones combine into one PR postfix, such as R/E.
+- The postfix belongs only to the PR item. Design Master names and stone charts remain unchanged.
+- PR item names, Job Cards, Production, Bills, Job Bags, tags, Excel and search use the same updated PR identity.
+- Job Bag remarks now receive space according to text length, stay larger when short, and shrink only when required.
+- Recognized colour words display the remark in a matching readable print colour.
+- Combined sub-item bags show the complete combined remarks instead of only a generic note.
+- Add Fitting Accessory now has fast typing search by fitting design number, design name and fitting item.
+- Selecting a suggestion immediately loads the existing fitting image, item and stone totals.
+- Existing ERP data is preserved and no Supabase SQL change is required.
+
+Previous release:
+App version: v744
+
+V744 CORRECTED THIRD BLACK BEADS RATE
+- Bill BB type 1.1 gm / 100 pc now uses exactly 0.01098 g per piece.
+- Previously saved bills retain their historical saved black-bead weights.
+- Existing ERP data is preserved and no Supabase SQL change is required.
+
+Previous release:
+App version: v743
+
+V743 SEARCHABLE JOB ORDER CUSTOMER + THIRD BB TYPE
+- Create Job Order now accepts typed customer names and shows matching Customer Master names for quick selection.
+- Customer selection remains linked to the saved Customer Master ID and is retained in protected drafts.
+- Bill Black Beads now includes 1.1 gm / 100 pc at the requested internal rate of 0.0198 g per piece.
+- The new rate version applies to newly created bills; previously saved bills keep their historical black-bead weights.
+- Existing ERP data is preserved and no Supabase SQL change is required.
+
+Previous recorded release:
+App version: v720
+
+V720 BULK BILL ITEM REMOVAL + JOB CARD SELECT ALL
+- Every removable Bill row now has a selection checkbox.
+- Select Empty / Zero GW selects all removable items whose Final GW is blank or zero.
+- Select All Shown and Unselect All support fast multi-item Bill work.
+- Remove Selected returns all selected items together to Pending child Job Cards, grouped by their original Job Card.
+- Selected PR numbers, design details, edited stone data, non-gold data, remarks and Bill snapshots are preserved.
+- Zero/blank GW items do not create a guessed Billing weight adjustment.
+- Entered Final GW values are combined and deducted from the remaining Billing lot when valid.
+- Job Card item selection now includes Select All Items and Unselect All.
+- Existing Job Cards, Bills, inventory and ERP data are preserved.
+- No Supabase SQL change is required.
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v719
+
+V719 BILL ITEM RETURN TO PENDING CHILD JOB CARD
+- Remove From Bill Only automatically creates the next split child Job Card for the removed PR.
+- The PR number, design, edited stone and non-gold details, remarks and last Bill item weights are preserved.
+- The child Job Card status is Pending and it appears in Issue Gold again.
+- The removed PR is detached from the original Billing lot; all remaining Bill items stay in the original Job Card and Bill.
+- When a valid Final GW is available, the original Billing lot balance is reduced by that PR weight and the adjustment is audited.
+- Completed-Bill flags are cleared from the returned PR so it cannot appear completed and pending at the same time.
+- Existing Job Cards, Bills, inventory and ERP data are preserved.
+- No Supabase SQL change is required.
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v718
+
+V718 SELECTED JOB ITEMS TO BILL
+- Remove From Bill Only keeps the PR, its edited stone details and its last Bill item weights in the Job Card.
+- A removed PR is marked ready for Billing again instead of remaining hidden as a completed item.
+- Job Card now has Send Selected To Bill beside Split Selected.
+- Selected items form one child Job Card; every unselected item stays in the original main Job Card.
+- PR number, design, purity, size, colour, remarks, stone data, non-gold data and production history are preserved.
+- If the selected items are already physically at Billing, a new pending child Bill opens directly without duplicate stock movement.
+- Otherwise the child lot opens the Transfer form with the Billing department and process preselected.
+- A protected validation cancels the complete action when selected PRs are not together in one physical production lot.
+- Existing Job Cards, Bills, inventory and ERP data are preserved.
+- No Supabase SQL change is required.
+
+V711 MULTIPLE BILL FACTORY OUT VALIDATION REPAIR
+- Batch Factory Out validates non-gold against the exact shelf-demand total used for posting.
+- Valid multi-item Bills are no longer rejected by separate rounding paths.
+- Stale non-gold consumption from an interrupted attempt is reversed and recalculated safely.
+- A genuine validation problem now identifies the affected Bill and the missing component.
+- Batch posting remains all-or-nothing; no partial Bill posting is allowed.
+- Existing Bills, inventory and ERP data are preserved.
+- No Supabase SQL change is required.
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v717
+Build date: 15 October 2026
+
+BILLING LOT ITEM-LINK REPAIR
+- JOB-1738-S1 Billing lot now includes all 24 PR items.
+- JOB-1690-S1 and JOB-1719 received the same verified missing-link repair.
+- Splitting a production Job Card now attaches selected PR items that have no other live lot to the child production lot.
+- A split is rolled back before saving if any selected PR item would be left outside the child lot.
+- GW, stone, non-gold, transfer history and Bill records are preserved.
+- No Supabase SQL change is required.
+
+V710 PENDING BILLS FIRST
+- Pending Bill work is shown at the top of the Bill list.
+- Completed/generated Bills follow pending work, with the latest Bill number first.
+- Job Card, PR Item and Bill sequences remain independent.
+- Existing Bills and ERP data are preserved.
+- No Supabase SQL change is required.
+
+V709 INDEPENDENT SEQUENCES + NEWEST-FIRST LISTS
+- Job Card, PR Item and Bill numbering continue from separate protected cloud sequences.
+- New PR Item numbers retain their numeric sequence and are formatted with six digits, for example PR-002683.
+- Duplicate-PR repair also uses the same six-digit PR format.
+- Active and Completed Job Card lists now show the latest Job Card first; split families keep the main card first.
+- Generated Bills are listed before pending work, with the latest Bill number first.
+- New Bill records keep created and updated timestamps for stable ordering.
+- Existing identifiers and saved ERP data are not renumbered or reset.
+- No Supabase SQL change is required.
+
+V708 NORMALIZED METADATA KEY REPAIR
+- Normalized metadata now queries erp_entity_meta by its real state_id primary key.
+- Existing erp_state and erp_sync_signal reads continue using their id primary key.
+- Queued laptop changes can reach the incremental save function instead of repeating HTTP 400 retries.
+- Uses the already-installed SUPABASE-ERP-CORE-v706.sql setup; no new SQL is required.
+- Existing ERP data and protected browser queues remain preserved.
+
+V707 AUTOMATIC LIVE-SYNC RECOVERY
+- Temporary gateway, timeout, connection, and schema-cache delays no longer disable normalized live sync.
+- Only a definite missing table or function response shows the Supabase setup-required warning.
+- A browser that previously marked normalized sync unavailable now probes the cloud again automatically.
+- Uses the already-installed SUPABASE-ERP-CORE-v706.sql database setup; no new SQL is required.
+- Existing ERP data and queued laptop changes remain preserved.
+
+V706 QUEUED-SYNC RECOVERY + INCREMENTAL CONFLICT REBASE
+- Pending laptop changes now load only newer changed cloud records during a revision conflict.
+- The pending local mutation journal is reapplied after the cloud changes, then submitted without rebuilding the complete ERP.
+- Full normalized loading is reserved for an actual legacy revision change, an initial load, or a compacted revision gap.
+- Version-upgrade backups are prepared by SQL before deployment; operational browser saves request only the daily checkpoint.
+- Existing v705 pending queues use the same durable browser format and survive the automatic upgrade.
+- Existing Job Cards, Bills, inventory, designs, libraries, users, permissions, and non-gold logic are preserved.
+- For a laptop already showing queued changes: run SUPABASE-ERP-CORE-v706.sql first, then publish the complete v706 folder.
 
 V705 CLEAN ONE-SOURCE SYNC + NON-GOLD ISSUE REPAIR
 - Routine saves now use only changed-record sync; the old full erp_state browser write is no longer called.
@@ -2804,3 +3358,192 @@ HUMAN-SAFE GOLD ISSUE CORRECTION
 - Existing ERP data is preserved and no Supabase SQL change is required.
 
 
+KHUSHALI JEWELLS MANUFACTURING
+App version: v712
+Build date: 10 October 2026
+
+FACTORY OUT LEDGER DUPLICATE REPAIR
+- Factory Out uses one canonical Bill record per Bill ID.
+- Generated Bill Factory Ledger rows are rebuilt exactly once per Bill.
+- Archived reference ledger rows remain in history but do not block active validation.
+- Duplicate Bill records are not deleted; Bill and inventory data remain preserved.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v713
+Build date: 12 October 2026
+
+MAKE BILL ITEM REMARK POPUP
+- Each Make Bill item shows Remark or No Remark.
+- Hover or keyboard focus displays the complete Job Card item remark.
+- The popup stays within the visible screen and closes automatically.
+- Existing ERP data is preserved and no Supabase SQL change is required.
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v714
+Build date: 12 October 2026
+
+EXACT INDEPENDENT JOB / PR / BILL SEQUENCES
+- New Job Cards begin at JOB-1813 and continue one by one.
+- New PR Items begin at PR-004704 and retain six-digit formatting.
+- New Bills begin at BILL-0072 and retain four-digit formatting.
+- Existing identifiers are preserved and permanently skipped when the sequence reaches them.
+- Multi-item Job Cards reserve exactly one Job number and the exact required PR count.
+- Opening a Bill no longer consumes a Bill number; it is reserved only when the Bill is saved or printed.
+- The legacy block allocator now preloads LOT numbers only, preventing unused JOB, PR and BILL jumps.
+- Run SUPABASE-SEQUENTIAL-NUMBERS-v714.sql once before creating records in v714.
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v716
+Build date: 15 October 2026
+
+MERGED JOB CARD PHYSICAL LOT REPAIR
+- A completed Job Card merge now leaves one live production lot.
+- Compatible earlier merges are repaired after protected cloud loading.
+- GW, wax stone, hand stone, non-gold, PR links and current operational references are preserved.
+- The archived source lots retain their original number and transfer history.
+- The merged Job Card can be split again without the multiple-live-lot error.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v721
+Build date: 17 October 2026
+
+PR ITEM SEQUENCE
+- Every Job Card shows PR items from the lowest PR number to the highest.
+- Make Bill, saved Bill drafts, Bill print and Bill export follow the same sequence.
+- Older Bills are arranged automatically without changing any PR number or ERP value.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v722
+Build date: 17 October 2026
+
+BILL EXCEL .XLSX DEFAULT
+- Single Bill, All Bills and Combined Bills now download as genuine .xlsx workbooks.
+- Individual item details, totals and numeric weight formatting are preserved.
+- Existing ERP data is unchanged and no Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v723
+Build date: 17 October 2026
+
+SELF-CONTAINED BILL .XLSX EXPORT
+- Fixed the workbook component loading error.
+- Bill Excel files are now created entirely by the ERP without a separate library.
+- Single, All Bills and Combined Bills remain genuine .xlsx downloads.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v724
+Build date: 17 October 2026
+
+BILL WORK DONE BY DATE
+- Export generated Bills for an inclusive From Date / To Date range.
+- Review period totals before downloading the workbook.
+- The .xlsx file includes Work Summary, Individual Items and Purity Summary sheets.
+- The report is read-only and requires no Supabase SQL change.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v725
+Build date: 17 October 2026
+
+SPECIAL FITTING JOB CARD
+- Create one no-PR Job Card containing multiple fitting accessories.
+- Transfer the complete fitting lot GW through normal production departments.
+- Chain Fitting can allocate fitting quantity and stone weight to destination PR items.
+- Allocation does not move GW and does not change total factory non-gold or fine stock.
+- Every allocation can be reviewed and reversed before the fitting lot is closed.
+- Existing fitting Job Cards are upgraded automatically; no Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v726
+Build date: 17 October 2026
+
+FITTING JOB CARD NUMBER RESERVATION
+- Fixed the sequential-number timeout while creating a Special Fitting Job Card.
+- A no-PR fitting card now reserves only one Job Card number and does not reserve an unused PR number.
+- The protected cloud reservation wait now allows the database operation to finish during a slow response.
+- Duplicate Job Card protection remains active across laptops.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v727
+Build date: 18 October 2026
+
+FITTING JOB CARD BEFORE METAL ISSUE
+- Create a Special Fitting Job Card with fitting rows only; no GW, purity, colour, narration, lot description or department is required.
+- The new card remains Pending and does not change factory stock or department holdings.
+- After casting is ready, open the card and use Issue Metal to create its production lot.
+- Issue Metal records the casting source, GW, purity, colour and first department, with normal correction and undo controls.
+- A fast Fitting Design search filters the Design Master list by design number, name, category or item.
+- Existing fitting Job Cards and production lots are preserved without modification.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v728
+Build date: 18 October 2026
+
+SPECIAL FITTING STONE ENTRY AND PIECE TRANSFER
+- Every fitting row in a Special Fitting Job Card now has Edit Stone Entry and Get From Design + Stone Master actions.
+- Stone rows are maintained per one fitting piece; the Job Card automatically calculates the total for the full fitting quantity.
+- Transfer Individual Pcs To PR accepts the number of fitting pieces used and copies the exact multiplied stone rows into the selected PR item.
+- Editing a fitting row after an allocation refreshes its previously allocated PR stone rows and audit weight.
+- The transfer creates no GW movement and does not duplicate global non-gold stock.
+- Existing fitting Job Cards, normal Job Cards, bills and stock are preserved.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v729
+Build date: 18 October 2026
+
+SPECIAL FITTING TRANSFER BAG
+- Special Fitting Job Cards now have their own Print Fitting Transfer Bag action.
+- The A6 print includes Job Card, lot, department, purity, colour, GW, fitting quantity, per-piece stone, total stone, used quantity and balance.
+- The following page includes department Issue/Receive GW history, fitting-piece transfers to PR items, signatures and a scannable Job Card QR.
+- Long fitting lists continue on extra A6 detail pages before the history page.
+- Normal Job Card transfer-bag printing is unchanged.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v730
+Build date: 18 October 2026
+
+BLACK BEADS BILL AND TAG CALCULATION
+- Bill type 0.9 gm / 100 pc now uses 0.00855 g per piece.
+- Bill type 1.3 gm / 100 pc now uses 0.0123 g per piece.
+- The per-piece rate remains an internal calculation; Bill screens and outputs show only the calculated black-bead weight.
+- Bill tags now include BB No together with the calculated BB weight.
+- Hallmarked-item tags now include BB No and BB weight.
+- Net weight, fine weight, Bill totals, packing lists, tags, Excel and Factory Out use the corrected result.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v731
+Build date: 18 October 2026
+
+BLACK BEADS HISTORICAL BILL PROTECTION
+- BB No has been removed from Bill and Hallmarked-item tag printing; tags show BB weight only.
+- Existing bills retain their exact saved black-bead weight, including bills in Office and Factory Out.
+- The revised 0.00855 g and 0.0123 g per-piece rates are versioned and apply only to bills newly created in v731 or later.
+- Reopening, printing, syncing or normalizing an older Bill does not recalculate its saved black-bead weight.
+- No Supabase SQL change is required.
+KHUSHALI JEWELLS MANUFACTURING
+App version: v732
+Build date: 18 October 2026
+
+STONE EDIT NAME, DATE AND TIME AUDIT
+- Every saved production stone edit continues to store the operator name, login account and ISO timestamp.
+- The Job Order item badge now visibly shows STONE EDITED, editor name, edit date and edit time.
+- Stone Edit History shows every saved edit with person, login, action, full local date and time including seconds.
+- Existing stone-edit history is preserved and immediately uses the clearer display.
+- No Supabase SQL change is required.
+APP v784 - 01 DECEMBER 2026
+- OFFICE RETURN LOT CAN DOWNLOAD ONE COMBINED PACKING LIST.
+- NEW RETURN LOTS STORE EXACT FINALIZED BILL STONE ROWS PER RETURNED PR ITEM.
+- SAVED BILL STONE DETAILS ARE NOT RECALCULATED FROM CURRENT DESIGN OR STONE MASTER DATA.
+- OLDER RETURN LOTS USE LINKED BILL SW AND COLOUR-STONE VALUES WHEN AVAILABLE.
+- ACTION IS AVAILABLE IN RECENT RETURN LOTS AND LOT TRANSFER HISTORY.
+- NO SUPABASE SQL CHANGE REQUIRED.
+APP v785 - 02 DECEMBER 2026
+- LOGIN PASSWORD REMAINS MASKED BY DEFAULT.
+- PRESS AND HOLD SHOW TO VIEW THE ENTERED PASSWORD.
+- RELEASING THE BUTTON, CHANGING WINDOW OR LOSING FOCUS HIDES IT IMMEDIATELY.
+- MOUSE, TOUCH AND KEYBOARD CONTROLS ARE SUPPORTED.
+- NO PASSWORD, LOGIN PERMISSION, ERP DATA OR SUPABASE LOGIC WAS CHANGED.
+- NO SUPABASE SQL CHANGE REQUIRED.
+APP v786 - 05 DECEMBER 2026
+- FACTORY OUT USES THE FINAL BILL NON-GOLD COMPOSITION AS THE AUTHORITATIVE RECORD.
+- STONE AND OTHER NON-GOLD ALREADY EMBEDDED THROUGH CASTING, SETTING OR PRODUCTION ARE NOT DEMANDED AGAIN FROM THE LOOSE NON-GOLD SHELF.
+- OLDER, SPLIT, MERGED AND RETURN LOTS WITH MISSING SOURCE LINKS CAN COMPLETE FACTORY OUT WITHOUT CONSUMING UNRELATED LOOSE STOCK.
+- KNOWN CASTING AND SETTING SOURCE LINKS REMAIN RECORDED FOR AUDIT.
+- SINGLE-BILL AND MULTIPLE-BILL FACTORY OUT USE THE SAME CORRECTED RULE.
+- NO SUPABASE SQL CHANGE REQUIRED.
