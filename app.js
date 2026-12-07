@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v786";
+const APP_VERSION = "v787";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -454,6 +454,10 @@ let universalSearchIndexRevision = 1;
 let universalSearchIndexBuildTimer = null;
 let universalSearchIndexBuildTimerType = "";
 let universalSearchInputRequest = 0;
+let designTraceQuery = "";
+let designTraceSelectedKey = "";
+let designTraceHighlightedOrderId = "";
+let designTraceInputTimer = null;
 let phoneBarcodeScanner = null;
 let phoneBarcodeScannerActive = false;
 let phoneBarcodeScanSession = 0;
@@ -475,13 +479,13 @@ let splitUrgencyResolver = null;
 
 const users = {
   owner: { name: "Owner", password: OWNER_CURRENT_PASSWORD, role: "owner", pages: "all" },
-  order: { name: "Order Dept", password: "order123", role: "order", pages: ["customers", "designs", "catalogue", "stone-library", "moti-library", "orders", "billing"] },
-  manager: { name: "Manager Dept", password: "manager123", role: "manager", pages: ["dashboard", "customers", "designs", "catalogue", "stone-library", "moti-library", "orders", "melting", "production", "billing", "safe", "factory", "fine-sheet", "daily-tally"] },
-  bill: { name: "Bill Dept", password: "bill123", role: "bill", pages: ["billing"] },
+  order: { name: "Order Dept", password: "order123", role: "order", pages: ["customers", "designs", "design-trace", "catalogue", "stone-library", "moti-library", "orders", "billing"] },
+  manager: { name: "Manager Dept", password: "manager123", role: "manager", pages: ["dashboard", "customers", "designs", "design-trace", "catalogue", "stone-library", "moti-library", "orders", "melting", "production", "billing", "safe", "factory", "fine-sheet", "daily-tally"] },
+  bill: { name: "Bill Dept", password: "bill123", role: "bill", pages: ["billing", "design-trace"] },
   qc: { name: "QC Dept", password: "qc123", role: "qc", pages: ["billing"], qcOnly: true },
   settingManager: { name: "Setting Manager", password: "setting123", role: "setting-manager", pages: ["production"], productionPages: ["setting"] },
-  officeMain: { name: "Office Main Dept", password: "office123", role: "office-main", pages: ["orders", "billing", "office"], canEditOfficeWeights: true },
-  officeOps: { name: "Office Operations", password: "ops123", role: "office-ops", pages: ["orders", "office"], canEditOfficeWeights: false },
+  officeMain: { name: "Office Main Dept", password: "office123", role: "office-main", pages: ["orders", "billing", "office", "design-trace"], canEditOfficeWeights: true },
+  officeOps: { name: "Office Operations", password: "ops123", role: "office-ops", pages: ["orders", "office", "design-trace"], canEditOfficeWeights: false },
   demo: { name: "Demo View Only", password: "demo123", role: "demo", pages: "all", readOnly: true },
   sales1: { name: "Sales Team 1", password: "sales1123", role: "sales", pages: ["office"], salesTeam: "Sales Team 1" },
   sales2: { name: "Sales Team 2", password: "sales2123", role: "sales", pages: ["office"], salesTeam: "Sales Team 2" },
@@ -495,6 +499,7 @@ const loginAccessPages = [
   "dashboard",
   "customers",
   "designs",
+  "design-trace",
   "catalogue",
   "stone-library",
   "moti-library",
@@ -614,6 +619,7 @@ const pageInfo = {
   dashboard: ["Dashboard", "Track metal safe, factory stock, production stock, office stock, orders, wastage, and finished jewellery separately."],
   customers: ["Customers", "Add, edit, and manage customer details."],
   designs: ["Designs", "Upload and manage jewellery designs for stock and customer orders."],
+  "design-trace": ["Design / PR Trace", "Search any PR or design and review every matching production item, weight, fitting and current location."],
   catalogue: ["Catalogue", "Upload catalogue images category wise, then separately select designs for client order summary."],
   "stone-library": ["Stone Library", "Master list of stone type, size, weight per pc, and price per pc."],
   "moti-library": ["Moti Library", "Master list of moti type, shape, size, weight per pc, and price per pc."],
@@ -690,6 +696,35 @@ const productionDepartmentLabels = new Set(productionFlow.map((step) => step.lab
 
 document.querySelectorAll(".nav-item").forEach((button) => {
   button.addEventListener("click", () => switchView(button.dataset.view));
+});
+
+document.getElementById("design-trace-search-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  runDesignTraceSearch({ forceSelection: true });
+});
+
+document.getElementById("design-trace-search")?.addEventListener("input", (event) => {
+  designTraceQuery = String(event.target.value || "").trim();
+  clearTimeout(designTraceInputTimer);
+  designTraceInputTimer = setTimeout(() => runDesignTraceSearch(), 140);
+});
+
+document.getElementById("design-trace-clear")?.addEventListener("click", () => {
+  const input = document.getElementById("design-trace-search");
+  if (input) input.value = "";
+  designTraceQuery = "";
+  designTraceSelectedKey = "";
+  designTraceHighlightedOrderId = "";
+  renderDesignTrace();
+  input?.focus();
+});
+
+document.getElementById("design-trace-results")?.addEventListener("click", (event) => {
+  const groupButton = event.target.closest?.("[data-design-trace-group]");
+  if (!groupButton) return;
+  designTraceSelectedKey = groupButton.dataset.designTraceGroup || "";
+  designTraceHighlightedOrderId = groupButton.dataset.designTraceHighlight || "";
+  renderDesignTrace();
 });
 
 function initializeOperationTiles() {
@@ -5805,6 +5840,8 @@ function allowedPages() {
   if (config.pages === "all") return Object.keys(pageInfo);
   const pages = [...(config.pages || [])];
   if (pages.includes("factory") && !pages.includes("fine-sheet")) pages.push("fine-sheet");
+  const traceRoles = new Set(["order", "manager", "bill", "office-main", "office-ops"]);
+  if (traceRoles.has(config.role) && !pages.includes("design-trace")) pages.push("design-trace");
   return pages;
 }
 
@@ -34274,6 +34311,342 @@ function escapeRegExp(value = "") {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function normalizeDesignTraceToken(value = "") {
+  return String(value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function designTraceDesignIndexes() {
+  const byId = new Map();
+  const byReference = new Map();
+  (state.designs || []).forEach((design) => {
+    if (design.id) byId.set(design.id, design);
+    [design.number, design.name, designText(design)].forEach((value) => {
+      const key = normalizedDesignMatchKey(value);
+      if (key && !byReference.has(key)) byReference.set(key, design);
+    });
+  });
+  return { byId, byReference };
+}
+
+function designTraceOrderDesign(order = {}, indexes = null) {
+  const designIndexes = indexes || designTraceDesignIndexes();
+  const direct = order.designId ? designIndexes.byId.get(order.designId) : null;
+  if (direct) return direct;
+  const references = [order.designNumber, order.designNo, order.design]
+    .map(normalizedDesignMatchKey)
+    .filter(Boolean);
+  return references.map((key) => designIndexes.byReference.get(key)).find(Boolean) || null;
+}
+
+function designTraceDesignReference(order = {}, design = null) {
+  return String(
+    design?.number
+    || order.designNumber
+    || order.designNo
+    || order.design
+    || design?.name
+    || order.category
+    || "UNLINKED DESIGN"
+  ).trim();
+}
+
+function designTraceGroupKey(order = {}, design = null) {
+  const reference = designTraceDesignReference(order, design);
+  const numberKey = normalizedDesignMatchKey(reference) || normalizeDesignTraceToken(reference).toLowerCase();
+  if (numberKey) return `design:${numberKey}`;
+  if (design?.id) return `master:${design.id}`;
+  return `order:${order.id || order.productionNo || order.number || crypto.randomUUID()}`;
+}
+
+function buildDesignTraceGroups() {
+  const groups = new Map();
+  const designIndexes = designTraceDesignIndexes();
+  sortByProductionItemSequence((state.orders || []).filter((order) => order.productionNo || order.number)).forEach((order) => {
+    if (isFittingAccessoriesOrder(order) && !order.productionNo && !order.number) return;
+    const design = designTraceOrderDesign(order, designIndexes);
+    const key = designTraceGroupKey(order, design);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        design,
+        designs: new Map(),
+        orders: [],
+        aliases: new Set(),
+      });
+    }
+    const group = groups.get(key);
+    if (!group.design && design) group.design = design;
+    if (design?.id) group.designs.set(design.id, design);
+    group.orders.push(order);
+    [
+      design?.number,
+      design?.name,
+      design ? designText(design) : "",
+      order.designNumber,
+      order.designNo,
+      order.design,
+      order.productionNo,
+      order.number,
+    ].filter(Boolean).forEach((value) => group.aliases.add(String(value).trim()));
+  });
+  return [...groups.values()].map((group) => {
+    group.orders = sortByProductionItemSequence(group.orders);
+    group.label = designTraceDesignReference(group.orders[0] || {}, group.design);
+    group.category = group.design?.category || group.orders[0]?.category || "";
+    group.searchText = [...group.aliases].join(" ").toLowerCase();
+    group.searchToken = normalizeDesignTraceToken([...group.aliases].join(" "));
+    group.exactTokens = new Set([...group.aliases].map(normalizeDesignTraceToken).filter(Boolean));
+    return group;
+  }).sort((left, right) => String(left.label).localeCompare(String(right.label), undefined, { numeric: true }));
+}
+
+function designTraceExactPrOrder(query = "") {
+  const token = normalizeDesignTraceToken(query);
+  if (!token) return null;
+  const numericOnly = /^\d+$/.test(String(query || "").trim()) ? Number(query) : NaN;
+  return (state.orders || []).find((order) => {
+    const productionNo = order.productionNo || order.number || "";
+    if (normalizeDesignTraceToken(productionNo) === token) return true;
+    return Number.isFinite(numericOnly)
+      && numericOnly > 0
+      && serialFromNumber(productionNo, "PR") === numericOnly;
+  }) || null;
+}
+
+function designTraceSearchModel(query = designTraceQuery) {
+  const groups = buildDesignTraceGroups();
+  const trimmed = String(query || "").trim();
+  if (!trimmed) return { groups, matches: [], exactOrder: null };
+  const exactOrder = designTraceExactPrOrder(trimmed);
+  if (exactOrder) {
+    const design = designTraceOrderDesign(exactOrder);
+    const exactKey = designTraceGroupKey(exactOrder, design);
+    return { groups, matches: groups.filter((group) => group.key === exactKey), exactOrder };
+  }
+  const words = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
+  const token = normalizeDesignTraceToken(trimmed);
+  const matches = groups.filter((group) => {
+    const wordMatch = words.every((word) => group.searchText.includes(word));
+    const tokenMatch = token && group.searchToken.includes(token);
+    return wordMatch || tokenMatch;
+  });
+  return { groups, matches, exactOrder: null };
+}
+
+function runDesignTraceSearch({ forceSelection = false } = {}) {
+  const input = document.getElementById("design-trace-search");
+  designTraceQuery = String(input?.value || designTraceQuery || "").trim();
+  const model = designTraceSearchModel(designTraceQuery);
+  if (model.exactOrder) {
+    designTraceSelectedKey = model.matches[0]?.key || "";
+    designTraceHighlightedOrderId = model.exactOrder.id || "";
+  } else {
+    designTraceHighlightedOrderId = "";
+    const exactDesign = model.matches.find((group) => group.exactTokens.has(normalizeDesignTraceToken(designTraceQuery)));
+    if (exactDesign) designTraceSelectedKey = exactDesign.key;
+    else if (model.matches.length === 1 || (forceSelection && model.matches.length)) designTraceSelectedKey = model.matches[0].key;
+    else if (!model.matches.some((group) => group.key === designTraceSelectedKey)) designTraceSelectedKey = "";
+  }
+  renderDesignTrace(model);
+}
+
+function designTraceOptionalNumber(...values) {
+  for (const value of values) {
+    if (value === undefined || value === null || value === "") continue;
+    const number = Number(value);
+    if (Number.isFinite(number)) return number;
+  }
+  return null;
+}
+
+function designTraceBillNonGold(item = {}) {
+  if (!item || !Object.keys(item).length) return null;
+  const stoneWeight = Number(item.stoneWeight ?? item.stWt ?? 0);
+  const blackBeadsWeight = Number(item.blackBeadsWeight ?? item.bbWeight ?? 0);
+  const motiWeight = Number(item.motiWeight ?? item.mmWeight ?? 0);
+  const mopWeight = Number(item.mopWeight ?? 0);
+  const springWeight = Number(item.springWeight ?? item.spring ?? 0);
+  const otherWeight = Number(item.otherNonGoldWeight ?? item.otherWeight ?? 0);
+  return Number(weight3(stoneWeight + blackBeadsWeight + motiWeight + mopWeight + springWeight + otherWeight));
+}
+
+function designTraceOrderSnapshot(order = {}) {
+  const lots = lotsForOrder(order);
+  const lot = lots.find((item) => item.status !== "Completed") || lots[0] || null;
+  const billEntry = findBillItemForOrder(order);
+  const billItem = billEntry?.item || null;
+  const stoneTotals = productionStoneTotals(productionStoneItemsForOrder(order));
+  const itemGw = designTraceOptionalNumber(billItem?.finalGw, order.finalGw, order.finishedGrossWeight);
+  const itemNonGold = billItem ? designTraceBillNonGold(billItem) : Number(weight3(stoneTotals.weight));
+  const itemNet = designTraceOptionalNumber(
+    billItem?.netWeight,
+    order.finalNetWeight,
+    itemGw === null ? null : Math.max(itemGw - Number(itemNonGold || 0), 0),
+  );
+  return {
+    lot,
+    billEntry,
+    billItem,
+    itemGw,
+    itemNet,
+    itemNonGold: Number(itemNonGold || 0),
+    stonePcs: Number(stoneTotals.pcs || 0),
+    stoneWeight: billItem
+      ? Number(billItem.stoneWeight ?? stoneTotals.weight ?? 0)
+      : Number(stoneTotals.weight || 0),
+    lotGw: lot ? Number(currentTransferIssueWeight(lot) || 0) : null,
+    fittings: jobItemFittingAccessoryLinks(order),
+  };
+}
+
+function designTraceFittingsHtml(fittings = []) {
+  if (!fittings.length) return '<span class="design-trace-none">No fitting accessory</span>';
+  return `<div class="design-trace-fitting-list">${fittings.map((fitting) => `
+    <span title="${escapeHtml(`${fitting.pcs || 0} stone pcs / ${weight5(fitting.weight || 0)} g stone`)}">
+      <b>${escapeHtml(fitting.name || "Fitting")}</b>
+      <small>${escapeHtml(fitting.quantity || 1)} fitting pcs / ${escapeHtml(weight5(fitting.weight || 0))} g stone</small>
+    </span>
+  `).join("")}</div>`;
+}
+
+function designTracePrCardHtml(order = {}, highlightedOrderId = "") {
+  const design = designTraceOrderDesign(order);
+  const snapshot = designTraceOrderSnapshot(order);
+  const bill = snapshot.billEntry?.bill || null;
+  const billNumber = bill?.billNo || bill?.billNumber || bill?.number || "";
+  const stage = orderCurrentStage(order);
+  const subItem = jobItemSubcategoryLabel(order);
+  const isHighlighted = Boolean(highlightedOrderId && order.id === highlightedOrderId);
+  const itemWeightHtml = snapshot.itemGw === null
+    ? '<strong>Not individually weighed</strong><small>Final item weight becomes available in Bill</small>'
+    : `<strong>GW ${gram(snapshot.itemGw)} / NW ${gram(snapshot.itemNet || 0)}</strong><small>Final individual item weight</small>`;
+  const lotWeightHtml = snapshot.lot
+    ? `<strong>${escapeHtml(snapshot.lot.number || "Production Lot")} / ${gram(snapshot.lotGw || 0)}</strong><small>Current complete-lot GW</small>`
+    : '<strong>No production lot</strong><small>Gold issue not recorded</small>';
+  return `
+    <article class="design-trace-pr-card ${isHighlighted ? "is-highlighted" : ""}">
+      <header>
+        <div>
+          <strong>${escapeHtml(order.productionNo || order.number || "PR")}</strong>
+          <span>${escapeHtml(jobItemDisplayName(order, design))}</span>
+        </div>
+        <b class="design-trace-status">${escapeHtml(stage)}</b>
+      </header>
+      <div class="design-trace-pr-meta">
+        <span><b>Sub Item</b>${escapeHtml(subItem || order.category || "-")}</span>
+        <span><b>Job Card</b>${escapeHtml(order.jobNumber || "-")}</span>
+        <span><b>Customer</b>${escapeHtml(order.customer || "-")}</span>
+        <span><b>Purity / Colour</b>${escapeHtml([order.purity, order.color].filter(Boolean).join(" / ") || "-")}</span>
+        <span><b>Size / Pieces</b>${escapeHtml([billOrderDefaultSize(order), `${Number(order.quantity || order.pcs || 1)} pc`].filter(Boolean).join(" / "))}</span>
+        <span><b>Due Date</b>${escapeHtml(order.dueDate || "-")}</span>
+      </div>
+      <div class="design-trace-weight-grid">
+        <div>${itemWeightHtml}</div>
+        <div>${lotWeightHtml}</div>
+        <div><strong>Stone ${gram(snapshot.stoneWeight)}</strong><small>${escapeHtml(snapshot.stonePcs)} stone pcs / Item non-gold ${gram(snapshot.itemNonGold)}</small></div>
+      </div>
+      <section class="design-trace-fitting-block">
+        <b>Fitting Accessories</b>
+        ${designTraceFittingsHtml(snapshot.fittings)}
+      </section>
+      <footer>
+        <span>${billNumber ? `Bill ${escapeHtml(billNumber)}` : "Bill pending"}${snapshot.lot ? ` / ${escapeHtml(snapshot.lot.currentDepartment || snapshot.lot.karigarName || stage)}` : ""}</span>
+        <div>
+          ${design?.id ? `<button class="ghost-button" type="button" onclick="openDesignImage('${escapeHtml(design.id)}')">View Design</button>` : ""}
+          <button type="button" onclick="openDesignTracePr('${escapeHtml(order.id)}')">Open PR</button>
+        </div>
+      </footer>
+    </article>
+  `;
+}
+
+function renderDesignTrace(model = null) {
+  const input = document.getElementById("design-trace-search");
+  const results = document.getElementById("design-trace-results");
+  const count = document.getElementById("design-trace-count");
+  if (!input || !results || !count) return;
+  if (document.activeElement !== input && input.value !== designTraceQuery) input.value = designTraceQuery;
+  const search = model || designTraceSearchModel(designTraceQuery);
+  if (!designTraceQuery) {
+    count.textContent = `${search.groups.length} designs / ${(state.orders || []).filter((order) => order.productionNo || order.number).length} PR items`;
+    results.innerHTML = `
+      <div class="design-trace-empty">
+        <strong>Find every item made from one design</strong>
+        <span>Enter a PR number or design number. This screen is read-only and does not change production data.</span>
+      </div>`;
+    return;
+  }
+  if (!search.matches.length) {
+    count.textContent = "No matching design";
+    results.innerHTML = `
+      <div class="design-trace-empty design-trace-no-result">
+        <strong>No PR or design matched “${escapeHtml(designTraceQuery)}”</strong>
+        <span>Check the PR digits or try the main Design Master number without extra spaces.</span>
+      </div>`;
+    return;
+  }
+  if (!search.matches.some((group) => group.key === designTraceSelectedKey)) {
+    designTraceSelectedKey = search.matches.length === 1 ? search.matches[0].key : "";
+  }
+  const selected = search.matches.find((group) => group.key === designTraceSelectedKey) || null;
+  count.textContent = `${search.matches.length} matching design${search.matches.length === 1 ? "" : "s"}`;
+  const matchPicker = search.matches.length > 1 ? `
+    <section class="design-trace-match-panel">
+      <div><strong>Select Matching Design</strong><span>${search.matches.length} design groups found</span></div>
+      <div class="design-trace-match-grid">
+        ${search.matches.slice(0, 60).map((group) => `
+          <button type="button" class="design-trace-match-card ${group.key === designTraceSelectedKey ? "active" : ""}" data-design-trace-group="${escapeHtml(group.key)}">
+            <strong>${escapeHtml(group.label)}</strong>
+            <span>${escapeHtml(group.category || "No category")} / ${group.orders.length} PR item${group.orders.length === 1 ? "" : "s"}</span>
+          </button>
+        `).join("")}
+      </div>
+      ${search.matches.length > 60 ? `<small>Showing the first 60 matches. Type more of the design number to narrow the result.</small>` : ""}
+    </section>` : "";
+  if (!selected) {
+    results.innerHTML = `${matchPicker}<div class="design-trace-empty"><strong>Select one matching design</strong><span>Its complete PR history will open below.</span></div>`;
+    return;
+  }
+  const snapshots = selected.orders.map((order) => ({ order, snapshot: designTraceOrderSnapshot(order) }));
+  const knownGw = snapshots.reduce((total, row) => total + Number(row.snapshot.itemGw || 0), 0);
+  const knownNet = snapshots.reduce((total, row) => total + Number(row.snapshot.itemNet || 0), 0);
+  const stoneWeight = snapshots.reduce((total, row) => total + Number(row.snapshot.stoneWeight || 0), 0);
+  const activeCount = selected.orders.filter((order) => !isCompletedOrder(order)).length;
+  const billedCount = snapshots.filter((row) => row.snapshot.billEntry?.bill).length;
+  const fittingCount = snapshots.reduce((total, row) => total + row.snapshot.fittings.length, 0);
+  results.innerHTML = `
+    ${matchPicker}
+    <section class="design-trace-summary">
+      <div class="design-trace-summary-title">
+        <span>Selected Design</span>
+        <strong>${escapeHtml(selected.label)}</strong>
+        <small>${escapeHtml(selected.category || "No category")} / ${selected.designs.size || (selected.design ? 1 : 0)} linked Design Master record${(selected.designs.size || (selected.design ? 1 : 0)) === 1 ? "" : "s"}</small>
+      </div>
+      <div><span>Total PR Items</span><strong>${selected.orders.length}</strong><small>${activeCount} active / ${selected.orders.length - activeCount} completed</small></div>
+      <div><span>Known Final GW</span><strong>${gram(knownGw)}</strong><small>${billedCount} individually weighed item${billedCount === 1 ? "" : "s"}</small></div>
+      <div><span>Known Final NW</span><strong>${gram(knownNet)}</strong><small>From saved item Bills</small></div>
+      <div><span>Current Stone</span><strong>${gram(stoneWeight)}</strong><small>Production or finalized Bill snapshot</small></div>
+      <div><span>Fitting Links</span><strong>${fittingCount}</strong><small>Across all matching PR items</small></div>
+    </section>
+    <div class="design-trace-pr-grid">
+      ${selected.orders.map((order) => designTracePrCardHtml(order, designTraceHighlightedOrderId)).join("")}
+    </div>`;
+  if (designTraceHighlightedOrderId) {
+    requestAnimationFrame(() => results.querySelector(".design-trace-pr-card.is-highlighted")?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  }
+}
+
+function openDesignTracePr(orderId = "") {
+  const order = findById("orders", orderId);
+  if (!order) {
+    alert("This PR item is no longer available.");
+    return;
+  }
+  switchView("orders");
+  openOrderDetail(order.id, false, "all");
+  setTimeout(() => openJobItemDetail(order.id), 0);
+}
+
 function renderActiveView(view = activeViewId() || "dashboard") {
   if (view === "dashboard") renderDashboard();
   else if (view === "customers") renderCustomers();
@@ -34281,6 +34654,7 @@ function renderActiveView(view = activeViewId() || "dashboard") {
     renderDesigns();
     renderDesignMotiEntryOptions();
   }
+  else if (view === "design-trace") renderDesignTrace();
   else if (view === "catalogue") renderCatalogue();
   else if (view === "stone-library") renderStoneLibrary();
   else if (view === "moti-library") {

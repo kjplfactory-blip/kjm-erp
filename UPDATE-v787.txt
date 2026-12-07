@@ -1,0 +1,16 @@
+KHUSHALI JEWELLS MANUFACTURING ERP - v787
+
+DESIGN / PR TRACE
+
+- Added a separate Design / PR Trace tab beside Designs and Stone Library.
+- Search by exact PR number or Design Master number.
+- A PR search highlights that item and automatically shows every PR using the same design.
+- Each result shows Job Card, customer, sub-item, purity, colour, size, pieces, due date and current production stage.
+- Individual finalized GW/NW and current complete-lot GW are kept separate to prevent misleading repeated lot weights.
+- Current stone pieces/weight, total item non-gold and every fitting accessory with quantity and stone weight are visible.
+- Direct actions open the complete PR item or Design Master image.
+- Active, completed, billed, Office and returned PR records remain searchable.
+- The page is read-only and creates no additional cloud data.
+- Search indexing is optimized for large order histories and the page has no horizontal scrolling on desktop or mobile.
+
+No Supabase SQL change is required.
