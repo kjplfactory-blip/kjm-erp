@@ -11788,16 +11788,22 @@ body.measuring-transfer-bag .global-print-area {
 }
 
 .bill-tags-document.a4-tags-document .bill-tag-card {
-  align-self: center;
-  height: 25mm;
-  min-height: 25mm;
-  max-height: 25mm;
+  align-self: stretch;
+  width: 52.5mm;
+  min-width: 52.5mm;
+  max-width: 52.5mm;
+  height: 29.7mm;
+  min-height: 29.7mm;
+  max-height: 29.7mm;
 }
 
 .bill-tags-document.a4-tags-document .bill-tag-content {
-  height: 25mm;
-  min-height: 25mm;
-  max-height: 25mm;
+  width: 50.5mm;
+  min-width: 50.5mm;
+  max-width: 50.5mm;
+  height: 27.7mm;
+  min-height: 27.7mm;
+  max-height: 27.7mm;
 }
 
 .bill-tags-document.a6-tags-document {
