@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v788";
+const APP_VERSION = "v789";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -2060,7 +2060,7 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
   }
   if (!karigar) return;
   if (!safeItemIssueSelectionAvailable(castingSafeItem)) {
-    alert("Select an eligible casting or related shelf item for this job card. Wastage, Ghiss, plain Rod, and non-gold-only stock cannot be used here.");
+    alert("Select the combined casting pool or an eligible related shelf item for this Job Card. Wastage, Ghiss, plain Rod, and non-gold-only stock cannot be used here.");
     return;
   }
   if (netMetalIssuedWeight <= 0) {
@@ -2076,7 +2076,7 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
   }
   const castingItemAvailableGross = safeItemAvailableGrossWeight(castingSafeItem);
   if (issuedWeight > castingItemAvailableGross + 0.0005) {
-    alert(`Selected casting item has only ${gram(castingItemAvailableGross)} GW available. Required for this job card is ${gram(issuedWeight)} GW.`);
+    alert(`${castingSafeItem.combinedCastingPool ? `${issueLocker} Combined Casting Pool` : "Selected shelf item"} has only ${gram(castingItemAvailableGross)} GW available. Required for this Job Card is ${gram(issuedWeight)} GW.`);
     return;
   }
   const productionTransactionBefore = structuredClone({
@@ -2136,7 +2136,7 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
     issueSourceName,
     issueSourceDetail,
     issueSourceLocker: issueLocker,
-    rodColour: safeItemColour(castingSafeItem),
+    rodColour: castingSafeItem.combinedCastingPool ? selectedOrders[0]?.color || "Pooled Colours" : safeItemColour(castingSafeItem),
     rodDesiredPurity: transferPurityLabel(safeItemDesiredPurity(castingSafeItem)),
     expectedWastage: Number(data.wastagePercent || 0),
     finishedWeight: 0,
@@ -2187,7 +2187,7 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
     order.status = "In Production";
     if (isFittingAccessoriesOrder(order)) {
       order.purity = transferPurityLabel(metalPurity);
-      order.color = safeItemColour(castingSafeItem) || order.color || "";
+      order.color = castingSafeItem.combinedCastingPool ? order.color || "" : safeItemColour(castingSafeItem) || order.color || "";
       order.fittingAccessoriesAwaitingMetalIssue = false;
       order.metalIssuedAt = new Date().toISOString();
       order.metalIssueLotId = issuedLot.id;
@@ -14485,35 +14485,40 @@ function castingShelfGroups(purity = "") {
     .filter((item) => isCastingIssueStock(item) && (!lockerFilter || safeLockerForPurity(item.locker || item.purity) === lockerFilter))
     .forEach((item) => {
       const locker = safeLockerForPurity(item.locker || item.purity);
-      const colour = safeTextKey(safeItemColour(item) || "Mixed");
-      const desiredPurity = displayPurity(safeItemDesiredPurity(item));
-      const key = safeShelfKey([locker, colour, desiredPurity]);
+      const colour = safeWastageColour(item);
+      const desiredPurity = karatLogicPurity(locker);
+      const key = safeShelfKey([locker]);
       const existing = groups.get(key) || {
-        id: safeShelfId([locker, colour, desiredPurity]),
+        id: safeShelfId([locker]),
         virtualSafeGroup: true,
+        combinedCastingPool: true,
         locker,
         purity: desiredPurity,
-        description: `${safeIssueSourceName({ locker })} Casting Shelf`,
-        source: "Combined Casting Shelf",
+        description: `${locker} Combined Casting Pool`,
+        source: "Combined Casting Pool",
         sourceLine: "castingItemWeight",
-        colour,
+        colour: "Pooled Colours",
+        colours: [],
         desiredPurity,
         safeKind: "casting-item",
         status: "In Safe",
         grossWeight: 0,
         waxStoneWeight: 0,
+        nonGoldBreakdown: {},
+        nonGoldWeight: 0,
         netWeight: 0,
         items: [],
       };
       existing.grossWeight = Number(weight3(existing.grossWeight + Number(item.grossWeight || 0)));
       existing.waxStoneWeight = Number(weight3(existing.waxStoneWeight + safeItemWaxStoneWeight(item)));
+      existing.nonGoldBreakdown = addNonGoldBreakdowns(existing.nonGoldBreakdown, safeItemNonGoldBreakdown(item));
+      existing.nonGoldWeight = nonGoldBreakdownTotal(existing.nonGoldBreakdown);
       existing.netWeight = Number(weight3(existing.netWeight + safeItemAvailableWeight(item)));
+      if (!existing.colours.includes(colour)) existing.colours.push(colour);
       existing.items.push(item);
       groups.set(key, existing);
     });
-  return [...groups.values()].sort((a, b) =>
-    `${a.locker} ${a.colour} ${a.desiredPurity}`.localeCompare(`${b.locker} ${b.colour} ${b.desiredPurity}`)
-  );
+  return [...groups.values()].sort((a, b) => puritySortValue(a.locker) - puritySortValue(b.locker));
 }
 
 function castingShelfItems(purity = "") {
@@ -30627,11 +30632,17 @@ function relatedSafeItemsForJobCard(purity = "") {
 }
 
 function castingSafeItemsForPurity(purity = "") {
-  const castingItems = castingShelfItems(purity).filter((item) => safeItemEligibleForJobCardMetal(item));
-  return [...castingItems, ...relatedSafeItemsForJobCard(purity)];
+  const castingPools = castingShelfGroups(purity).filter((item) => safeItemEligibleForJobCardMetal(item));
+  return [...castingPools, ...relatedSafeItemsForJobCard(purity)];
 }
 
 function safeItemOptionLabel(item = {}) {
+  if (item.virtualSafeGroup && item.combinedCastingPool) {
+    const colours = (item.colours || []).filter(Boolean).join(" + ") || "Pooled Colours";
+    const associatedBreakdown = safeItemNonGoldBreakdown(item);
+    const stoneWeight = Number(weight3(safeItemWaxStoneWeight(item) + Number(associatedBreakdown.stone || 0)));
+    return `${item.locker} Combined Casting Pool / GW ${gram(safeItemAvailableGrossWeight(item))} / Stone ${gram(stoneWeight)} / Net Gold ${gram(safeItemAvailableWeight(item))} / ${item.items?.length || 0} source entries / ${colours}`;
+  }
   const colour = safeItemColour(item) || "-";
   const desiredPurity = transferPurityLabel(safeItemDesiredPurity(item));
   const source = item.virtualSafeGroup ? safeIssueSourceName(item) : item.castingBatchName || item.description || item.source || "Casting item";
@@ -30665,10 +30676,13 @@ function updateProductionCastingItemOptions() {
   const locker = safeLockerForPurity(form.metalPurity.value || "18K");
   const items = castingSafeItemsForPurity(form.metalPurity.value);
   select.innerHTML = items.length
-    ? `<option value="">Select casting / related item from ${escapeHtml(locker)} Safe</option>${items.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(safeItemOptionLabel(item))}</option>`).join("")}`
-    : `<option value="">No eligible casting / related item in ${escapeHtml(locker)} Safe</option>`;
+    ? `<option value="">Select combined casting pool or related item from ${escapeHtml(locker)} Safe</option>${items.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(safeItemOptionLabel(item))}</option>`).join("")}`
+    : `<option value="">No eligible casting pool or related item in ${escapeHtml(locker)} Safe</option>`;
+  const combinedPool = items.find((item) => item.virtualSafeGroup && item.combinedCastingPool);
   if (items.some((item) => item.id === selected)) {
     select.value = selected;
+  } else if (combinedPool) {
+    select.value = combinedPool.id;
   } else if (items.length === 1) {
     select.value = items[0].id;
   } else {
@@ -30681,7 +30695,7 @@ function applyCastingSafeItemToIssueForm() {
   const form = document.getElementById("production-form");
   if (!form) return;
   const item = findSafeItemOrGroup(form.castingSafeItemId?.value, form.metalPurity.value);
-  form.rodColour.value = item ? safeItemColour(item) || "-" : "";
+  form.rodColour.value = item?.combinedCastingPool ? "Pooled Colours" : item ? safeItemColour(item) || "-" : "";
   form.rodDesiredPurity.value = item ? transferPurityLabel(safeItemDesiredPurity(item)) : "";
 }
 
@@ -53398,13 +53412,30 @@ function renderSafeLockers() {
   renderSafeWastageCollective(filter);
   const shelfContainer = document.getElementById("safe-casting-shelves");
   if (shelfContainer) {
+    const castingPools = castingShelfGroups(filter);
     const shelfItems = castingShelfItems(filter);
-    shelfContainer.innerHTML = shelfItems.length
-      ? shelfItems.map((item) => `
+    const poolCards = castingPools.map((pool) => {
+      const associatedBreakdown = safeItemNonGoldBreakdown(pool);
+      const stoneWeight = Number(weight3(safeItemWaxStoneWeight(pool) + Number(associatedBreakdown.stone || 0)));
+      return `
+        <article class="safe-casting-shelf-card safe-casting-pool-card">
+          <span>Available For Job Card Issue</span>
+          <strong>${escapeHtml(pool.locker)} Combined Casting Pool</strong>
+          <small>All casting colours are pooled after bagging. Issue Gold uses this combined GW only.</small>
+          <div>
+            <b>GW ${gram(safeItemAvailableGrossWeight(pool))}</b>
+            <b>Stone ${gram(stoneWeight)}</b>
+            <b>Net Gold ${gram(safeItemAvailableWeight(pool))}</b>
+          </div>
+          <small>${pool.items.length} individual source record${pool.items.length === 1 ? "" : "s"} retained below / Colours received: ${escapeHtml((pool.colours || []).join(" + ") || "Not Set")}</small>
+        </article>
+      `;
+    }).join("");
+    const sourceCards = shelfItems.map((item) => `
         <article class="safe-casting-shelf-card">
-          <span>${escapeHtml(item.castingBatchName || item.description || item.source || "Casting Item")}</span>
+          <span>${escapeHtml(item.castingBatchName || item.description || item.source || "Casting Item")} / Source Record</span>
           <strong>${escapeHtml(safeItemColour(item) || "-")}</strong>
-          <small>${escapeHtml(transferPurityLabel(safeItemDesiredPurity(item)))} / ${escapeHtml(item.date || "-")} / Individual Casting Item</small>
+          <small>${escapeHtml(transferPurityLabel(safeItemDesiredPurity(item)))} / ${escapeHtml(item.date || "-")} / Retained for pool audit</small>
           <div>
             <b>GW ${gram(item.grossWeight)}</b>
             <b>Wax ${gram(safeItemWaxStoneWeight(item))}</b>
@@ -53413,8 +53444,10 @@ function renderSafeLockers() {
           <small>${escapeHtml(item.source || item.description || "-")}</small>
           <button class="ghost-button" type="button" onclick="openCastingWastageTransfer('${escapeHtml(item.id || "")}')">Move To Wastage</button>
         </article>
-      `).join("")
-      : '<div class="empty">No individual casting shelf stock yet.</div>';
+      `).join("");
+    shelfContainer.innerHTML = poolCards || sourceCards
+      ? `${poolCards}${sourceCards}`
+      : '<div class="empty">No casting pool stock or source record yet.</div>';
   }
   const rows = (state.safeItems || [])
     .filter((item) => !filter || safeLockerForPurity(item.locker || item.purity) === filter)

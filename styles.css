@@ -1255,6 +1255,22 @@ button:hover {
   border-color: rgba(180, 83, 9, 0.20);
 }
 
+.safe-casting-shelf-card.safe-casting-pool-card {
+  border-color: rgba(34, 129, 196, 0.48);
+  background:
+    radial-gradient(circle at top right, rgba(55, 164, 224, 0.20), transparent 92px),
+    #f3fbff;
+}
+
+.safe-casting-shelf-card.safe-casting-pool-card strong {
+  color: #075985;
+}
+
+.safe-casting-shelf-card.safe-casting-pool-card b {
+  color: #075985;
+  background: rgba(224, 242, 254, 0.96);
+}
+
 .factory-summary-card {
   min-height: 108px;
   background:

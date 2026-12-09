@@ -21,7 +21,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v788</small>
+        <small class="app-version-badge">App v789</small>
           </div>
         </div>
         <label>User
@@ -139,7 +139,7 @@
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-          <span class="app-version-badge">App v788</span>
+          <span class="app-version-badge">App v789</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -759,9 +759,9 @@
             <label>Job Card <select name="jobNumber" required></select></label>
             <label>Department <select name="karigarId" required></select></label>
             <label>Metal Purity <input name="metalPurity" list="metal-purity-options" value="18K" required></label>
-            <label>Casting / Related Item From Safe <select name="castingSafeItemId" required></select></label>
-            <label>Source Colour <input name="rodColour" placeholder="Auto from selected shelf item" readonly></label>
-            <label>Source Purity <input name="rodDesiredPurity" placeholder="Auto from selected shelf item" readonly></label>
+            <label>Combined Casting Pool / Related Item <select name="castingSafeItemId" required></select></label>
+            <label>Pool Colour <input name="rodColour" placeholder="Pooled colours or selected item colour" readonly></label>
+            <label>Pool Purity <input name="rodDesiredPurity" placeholder="Auto from selected karat pool" readonly></label>
             <datalist id="metal-purity-options">
               <option value="24K"></option>
               <option value="22K"></option>
@@ -1235,8 +1235,8 @@
             <div class="safe-subsection-heading">
               <div>
                 <span>Available For Job Card Issue</span>
-                <h3>Individual Casting Items</h3>
-                <small>Every casting item remains separate by batch, colour, purity, and available weight.</small>
+                <h3>Combined Casting Pool</h3>
+                <small>Issue Gold uses one combined pool per karat. Individual casting additions and colours remain visible below as audit records.</small>
               </div>
             </div>
             <div id="safe-casting-shelves" class="safe-casting-shelf-grid"></div>
@@ -3276,7 +3276,7 @@
           <label>First Department
             <select name="karigarId" required></select>
           </label>
-          <label class="gold-issue-source-field">Safe Locker Source
+          <label class="gold-issue-source-field">Combined Casting Pool / Safe Source
             <select name="castingSafeItemId" required></select>
             <small>The original holding is restored before the corrected issue is applied.</small>
           </label>
