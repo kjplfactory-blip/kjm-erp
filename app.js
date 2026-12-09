@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v792";
+const APP_VERSION = "v793";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -26877,33 +26877,34 @@ function startHallmarkTagPrint(html, afterPrint = null, options = {}) {
   setPrintPageSize(isA6 ? "bill-tags-a6" : "hallmark-tags");
   document.body.classList.add("printing-hallmark-tags");
   document.body.classList.toggle("printing-bill-tags-a6", isA6);
+  let printCompleted = false;
   const cleanup = () => {
     document.body.classList.remove("printing-hallmark-tags");
     document.body.classList.remove("printing-bill-tags-a6");
     printArea.innerHTML = "";
     setPrintPageSize("job");
-    window.removeEventListener("afterprint", cleanup);
-    if (typeof afterPrint === "function") afterPrint();
+    window.removeEventListener("afterprint", handleAfterPrint);
+    if (printCompleted && typeof afterPrint === "function") afterPrint();
   };
-  window.addEventListener("afterprint", cleanup);
-  printHallmarkTagsWhenReady(printArea);
-  return true;
+  const handleAfterPrint = () => {
+    printCompleted = true;
+    cleanup();
+  };
+  window.addEventListener("afterprint", handleAfterPrint);
+  const printStarted = printHallmarkTagsWhenReady(printArea);
+  if (!printStarted) cleanup();
+  return printStarted;
 }
 
 function printHallmarkTagsWhenReady(printArea) {
-  const images = [...printArea.querySelectorAll("img")];
-  const imageReady = images.map((image) => {
-    if (typeof image.decode === "function") return image.decode().catch(() => undefined);
-    if (image.complete) return Promise.resolve();
-    return new Promise((resolve) => {
-      image.addEventListener("load", resolve, { once: true });
-      image.addEventListener("error", resolve, { once: true });
-    });
-  });
-  const timeout = new Promise((resolve) => setTimeout(resolve, 1200));
-  Promise.race([Promise.all(imageReady), timeout]).then(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
-  });
+  try {
+    printArea.getBoundingClientRect();
+    window.print();
+    return true;
+  } catch (error) {
+    alert(`Tag print could not open: ${error.message}`);
+    return false;
+  }
 }
 
 function printBillFromDialog() {
@@ -26990,7 +26991,7 @@ function printBillTags(lotId, billOverride = null, pageSize = "a4") {
     return;
   }
   if (!billHasPrintableTagItems(bill)) {
-    alert("No QC OK Bill item is available for tag printing.");
+    alert("No saved Bill item is available for tag printing. Discarded and QC failed items are excluded.");
     return;
   }
   const normalizedPageSize = pageSize === "a6" ? "a6" : "a4";
@@ -27081,7 +27082,7 @@ function renderMultiBillTagDialog() {
   list.innerHTML = [...groups.values()].map((entries) => multiBillTagGroupHtml(entries)).join("") || `
     <div class="empty-state">
       <strong>No generated Bill tags found.</strong>
-      <span>Clear the search or complete Bill and QC before printing tags.</span>
+      <span>Clear the search or generate a Bill with saved items before printing tags.</span>
     </div>
   `;
   updateMultiBillTagSummary(allEntries, filteredEntries);
@@ -27914,8 +27915,9 @@ function billPrintableSavedItems(bill = {}) {
 function billTagPrintableSavedItems(bill = {}) {
   return (bill.items || []).filter((item) => {
     if (isDiscardedItem(item)) return false;
-    if (item.productionReturnFromOffice) return true;
-    return item.qcStatus === "QC OK";
+    const qcStatus = String(item.qcStatus || "").trim().toUpperCase();
+    if (qcStatus.includes("FAIL") || qcStatus.includes("REJECT")) return false;
+    return true;
   });
 }
 
