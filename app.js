@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v791";
+const APP_VERSION = "v792";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -26860,7 +26860,20 @@ function startHallmarkTagPrint(html, afterPrint = null, options = {}) {
   const printArea = getGlobalPrintArea();
   const isA6 = options.pageSize === "a6";
   printArea.innerHTML = html;
-  renderQrCodes(printArea);
+  const tagCards = printArea.querySelectorAll(".bill-tag-card, .hallmark-tag-card");
+  if (!tagCards.length) {
+    printArea.innerHTML = "";
+    alert("No eligible Bill item is available for tag printing.");
+    return false;
+  }
+  const qrHolders = printArea.querySelectorAll("[data-qr-value]");
+  const renderedQrCodes = renderQrCodes(printArea);
+  const failedQrCodes = printArea.querySelectorAll('[data-qr-rendered="error"]');
+  if (qrHolders.length && (renderedQrCodes < qrHolders.length || failedQrCodes.length)) {
+    printArea.innerHTML = "";
+    alert("Tag QR codes could not be generated. Refresh the latest ERP version and try again.");
+    return false;
+  }
   setPrintPageSize(isA6 ? "bill-tags-a6" : "hallmark-tags");
   document.body.classList.add("printing-hallmark-tags");
   document.body.classList.toggle("printing-bill-tags-a6", isA6);
@@ -26874,6 +26887,7 @@ function startHallmarkTagPrint(html, afterPrint = null, options = {}) {
   };
   window.addEventListener("afterprint", cleanup);
   printHallmarkTagsWhenReady(printArea);
+  return true;
 }
 
 function printHallmarkTagsWhenReady(printArea) {
@@ -26975,8 +26989,8 @@ function printBillTags(lotId, billOverride = null, pageSize = "a4") {
     alert("Generate bill first, then print tags.");
     return;
   }
-  if (!billHasFinalQcOkItems(bill)) {
-    alert("Only QC OK items transferred to Office can be printed as tags.");
+  if (!billHasPrintableTagItems(bill)) {
+    alert("No QC OK Bill item is available for tag printing.");
     return;
   }
   const normalizedPageSize = pageSize === "a6" ? "a6" : "a4";
@@ -27014,7 +27028,7 @@ function refreshGeneratedBillTagEntries() {
     const billsByLotId = new Map((state.bills || []).map((bill) => [bill.lotId, bill]));
     (state.lots || []).forEach((lot) => {
       const bill = lot.bill || billsByLotId.get(lot.id);
-      if (!bill?.id || !billHasFinalQcOkItems(bill)) return;
+      if (!bill?.id || !billHasPrintableTagItems(bill)) return;
       billTagPrintItems(lot, bill).forEach((item, index) => {
         const key = multiBillTagEntryKey(lot, item, index);
         entries.push({
@@ -27817,7 +27831,7 @@ function packingListPrintHtml(lot, bill) {
 }
 
 function billTagPrintItems(lot = {}, bill = {}) {
-  return billPrintableSavedItems(bill).map((item, index) => {
+  return billTagPrintableSavedItems(bill).map((item, index) => {
     const order = item.order || findById("orders", item.orderId) || {};
     return billTagPrintItem(item, order, lot, bill, index);
   });
@@ -27895,6 +27909,18 @@ function billPrintItems(lot, bill, orders = []) {
 
 function billPrintableSavedItems(bill = {}) {
   return (bill.items || []).filter((item) => isFactoryOutBillItem(item) && !isDiscardedItem(item));
+}
+
+function billTagPrintableSavedItems(bill = {}) {
+  return (bill.items || []).filter((item) => {
+    if (isDiscardedItem(item)) return false;
+    if (item.productionReturnFromOffice) return true;
+    return item.qcStatus === "QC OK";
+  });
+}
+
+function billHasPrintableTagItems(bill = {}) {
+  return billTagPrintableSavedItems(bill).length > 0;
 }
 
 function billHasFinalQcOkItems(bill = {}) {
