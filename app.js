@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v794";
+const APP_VERSION = "v795";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -14170,7 +14170,10 @@ function qrCodeHtml(value, options = {}) {
 const qrImageDataCache = new Map();
 
 function renderQrCodes(rootDocument = document) {
-  const QrConstructor = rootDocument.defaultView?.QRCode || window.QRCode;
+  const renderDocument = rootDocument?.nodeType === 9
+    ? rootDocument
+    : rootDocument?.ownerDocument || document;
+  const QrConstructor = renderDocument.defaultView?.QRCode || window.QRCode;
   if (typeof QrConstructor !== "function") return 0;
   const correctLevel = QrConstructor.CorrectLevel?.L ?? 1;
   let rendered = 0;
@@ -14181,7 +14184,7 @@ function renderQrCodes(rootDocument = document) {
     const payload = holder.dataset.qrValue || "";
     const cachedImage = qrImageDataCache.get(payload);
     if (cachedImage) {
-      const image = rootDocument.createElement("img");
+      const image = renderDocument.createElement("img");
       image.src = cachedImage;
       image.alt = "QR code";
       target.classList.add("qr-fallback-only");
@@ -14220,6 +14223,93 @@ function renderQrCodes(rootDocument = document) {
     }
   });
   return rendered;
+}
+
+function printableRootDocument(root = document) {
+  if (root?.nodeType === 9) return root;
+  return root?.ownerDocument || document;
+}
+
+function freezeQrCodesForPrint(root = document) {
+  const rootDocument = printableRootDocument(root);
+  let frozen = 0;
+  root.querySelectorAll("[data-qr-value]").forEach((holder) => {
+    const target = holder.querySelector(".qr-code-canvas") || holder;
+    const canvas = target.querySelector("canvas");
+    if (canvas?.toDataURL) {
+      try {
+        const image = rootDocument.createElement("img");
+        image.src = canvas.toDataURL("image/png");
+        image.alt = "QR code";
+        image.decoding = "sync";
+        target.replaceChildren(image);
+        target.classList.add("qr-fallback-only");
+        holder.dataset.qrRendered = "true";
+        frozen += 1;
+      } catch (error) {
+        holder.dataset.qrRendered = "error";
+      }
+      return;
+    }
+    const printableCode = target.querySelector("img, svg, table");
+    if (printableCode) {
+      target.classList.add("qr-fallback-only");
+      holder.dataset.qrRendered = "true";
+      frozen += 1;
+    }
+  });
+  return frozen;
+}
+
+function preparePrintableQrCodes(root = document) {
+  const holders = Array.from(root.querySelectorAll("[data-qr-value]"));
+  if (!holders.length) return { total: 0, ready: 0, failed: 0 };
+  renderQrCodes(root);
+  freezeQrCodesForPrint(root);
+  const failed = holders.filter((holder) => holder.dataset.qrRendered === "error").length;
+  const ready = holders.filter((holder) => {
+    const target = holder.querySelector(".qr-code-canvas") || holder;
+    return holder.dataset.qrRendered === "true" && Boolean(target.querySelector("img, svg, table, canvas"));
+  }).length;
+  return { total: holders.length, ready, failed };
+}
+
+function printFrame(root = document) {
+  const rootDocument = printableRootDocument(root);
+  const rootWindow = rootDocument.defaultView || window;
+  return new Promise((resolve) => {
+    const schedule = rootWindow.requestAnimationFrame?.bind(rootWindow)
+      || ((callback) => rootWindow.setTimeout(callback, 16));
+    schedule(() => schedule(resolve));
+  });
+}
+
+async function waitForPrintAssets(root = document, timeoutMs = 5000) {
+  const rootDocument = printableRootDocument(root);
+  const rootWindow = rootDocument.defaultView || window;
+  const imagePromises = Array.from(root.querySelectorAll("img")).map((image) => {
+    if (image.complete) return Promise.resolve();
+    return new Promise((resolve) => {
+      image.addEventListener("load", resolve, { once: true });
+      image.addEventListener("error", resolve, { once: true });
+    });
+  });
+  const fontPromise = rootDocument.fonts?.ready?.catch?.(() => undefined) || Promise.resolve();
+  const assetsReady = Promise.all([...imagePromises, fontPromise]);
+  await Promise.race([
+    assetsReady,
+    new Promise((resolve) => rootWindow.setTimeout(resolve, timeoutMs)),
+  ]);
+  await printFrame(root);
+}
+
+async function openPrintWhenReady(printArea, beforePrint = null) {
+  await waitForPrintAssets(printArea);
+  if (typeof beforePrint === "function") beforePrint();
+  printArea.getBoundingClientRect();
+  await printFrame(printArea);
+  window.print();
+  return true;
 }
 
 function openItemFromQrLink() {
@@ -23223,7 +23313,12 @@ function printGeneratedBarcode() {
   const printArea = getGlobalPrintArea();
   printArea.innerHTML = `<section class="barcode-print-document">${content}</section>`;
   printArea.querySelectorAll("[data-qr-value]").forEach((node) => delete node.dataset.qrRendered);
-  renderQrCodes(printArea);
+  const qrStatus = preparePrintableQrCodes(printArea);
+  if (qrStatus.total && (qrStatus.ready !== qrStatus.total || qrStatus.failed)) {
+    printArea.innerHTML = "";
+    alert("Item QR could not be prepared for printing. Refresh the latest ERP version and try again.");
+    return;
+  }
   setPrintPageSize("barcode");
   document.body.classList.add("printing-barcode");
   const cleanup = () => {
@@ -23233,7 +23328,10 @@ function printGeneratedBarcode() {
     window.removeEventListener("afterprint", cleanup);
   };
   window.addEventListener("afterprint", cleanup);
-  setTimeout(() => window.print(), 100);
+  openPrintWhenReady(printArea).catch((error) => {
+    cleanup();
+    alert(`Item QR print could not open: ${error.message}`);
+  });
 }
 
 async function handleCatalogueUpload(event) {
@@ -23758,7 +23856,10 @@ async function printCatalogueSelection() {
     window.removeEventListener("afterprint", cleanup);
   };
   window.addEventListener("afterprint", cleanup);
-  setTimeout(() => window.print(), 100);
+  openPrintWhenReady(printArea).catch((error) => {
+    cleanup();
+    alert(`Catalogue print could not open: ${error.message}`);
+  });
 }
 
 function cataloguePrintHtml(orderData = {}, items = []) {
@@ -26503,7 +26604,12 @@ function startJobPrint(html, mode = "job") {
   if (typeof activeJobPrintCleanup === "function") activeJobPrintCleanup();
   const printArea = getGlobalPrintArea();
   printArea.innerHTML = html;
-  renderQrCodes(printArea);
+  const qrStatus = preparePrintableQrCodes(printArea);
+  if (qrStatus.total && (qrStatus.ready !== qrStatus.total || qrStatus.failed)) {
+    printArea.innerHTML = "";
+    alert("Job Bag QR codes could not be prepared for printing. Refresh the latest ERP version and try again.");
+    return false;
+  }
   setPrintPageSize(mode);
   const mobilePrint = requiresDirectTapForPrint();
   let cleaned = false;
@@ -26540,7 +26646,7 @@ function startJobPrint(html, mode = "job") {
     document.removeEventListener("visibilitychange", handleMobilePrintVisibility);
     if (activeJobPrintCleanup === cleanup) activeJobPrintCleanup = null;
   };
-  const printNow = () => {
+  const printNow = async () => {
     if (cleaned) return;
     document.body.classList.add("printing-order");
     document.body.classList.toggle("printing-single-item", mode === "single");
@@ -26551,10 +26657,8 @@ function startJobPrint(html, mode = "job") {
       window.addEventListener("focus", handleMobilePrintReturn);
       document.addEventListener("visibilitychange", handleMobilePrintVisibility);
     }
-    printArea.getBoundingClientRect();
-    prepareJobPrintLayout(document, mode);
     try {
-      window.print();
+      await openPrintWhenReady(printArea, () => prepareJobPrintLayout(document, mode));
     } catch (error) {
       cleanup();
       alert(`Print could not open: ${error.message}`);
@@ -26565,20 +26669,13 @@ function startJobPrint(html, mode = "job") {
   if (mobilePrint) {
     const openPrintOnlyPage = () => {
       if (openMobileJobPrintWindow(html, mode)) cleanup();
-      else printNow();
+      else void printNow();
     };
     closeMobilePrompt = showMobileJobPrintPrompt(mode, openPrintOnlyPage, cleanup);
     return;
   }
-  document.body.classList.add("printing-order");
-  document.body.classList.toggle("printing-single-item", mode === "single");
-  document.body.classList.toggle("printing-transfer-bag", mode === "transfer-bag");
-  setTimeout(() => {
-    if (!cleaned) {
-      prepareJobPrintLayout(document, mode);
-      window.print();
-    }
-  }, 100);
+  void printNow();
+  return true;
 }
 
 function openMobileJobPrintWindow(html, mode = "job") {
@@ -26650,19 +26747,39 @@ function openMobileJobPrintWindow(html, mode = "job") {
     printButton.disabled = false;
     printButton.textContent = "Print / Save PDF";
   };
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    const printButton = printWindow.document.getElementById("mobile-print-page-print");
+    if (printButton) {
+      printButton.disabled = true;
+      printButton.textContent = "Preparing Print...";
+    }
     const toolbar = printWindow.document.getElementById("mobile-print-page-toolbar");
     const printArea = printWindow.document.getElementById("global-print-area");
-    toolbar?.remove();
-    printArea?.getBoundingClientRect();
-    prepareJobPrintLayout(printWindow.document, mode);
-    printWindow.focus();
-    printWindow.print();
+    try {
+      await waitForPrintAssets(printArea || printWindow.document);
+      prepareJobPrintLayout(printWindow.document, mode);
+      printArea?.getBoundingClientRect();
+      await printFrame(printArea || printWindow.document);
+      toolbar?.remove();
+      printWindow.focus();
+      printWindow.print();
+    } catch (error) {
+      if (printButton) {
+        printButton.disabled = false;
+        printButton.textContent = "Print / Save PDF";
+      }
+      printWindow.alert(`Job Bag print could not open: ${error.message}`);
+    }
   };
   const bindPrintPage = () => {
     const printButton = printWindow.document.getElementById("mobile-print-page-print");
     const closeButton = printWindow.document.getElementById("mobile-print-page-close");
-    renderQrCodes(printWindow.document);
+    const qrStatus = preparePrintableQrCodes(printWindow.document);
+    if (qrStatus.total && (qrStatus.ready !== qrStatus.total || qrStatus.failed)) {
+      if (printButton) printButton.textContent = "QR Could Not Load";
+      printWindow.alert("Job Bag QR codes could not be prepared. Close this page, refresh ERP, and try again.");
+      return;
+    }
     printButton?.addEventListener("click", handlePrint);
     closeButton?.addEventListener("click", () => printWindow.close());
     const images = Array.from(printWindow.document.images || []);
@@ -26672,7 +26789,8 @@ function openMobileJobPrintWindow(html, mode = "job") {
         image.addEventListener("load", resolve, { once: true });
         image.addEventListener("error", resolve, { once: true });
       }));
-    Promise.all(imageReady).then(() => {
+    Promise.all(imageReady).then(async () => {
+      await waitForPrintAssets(printWindow.document);
       prepareJobPrintLayout(printWindow.document, mode);
       enablePrint();
     });
@@ -26838,7 +26956,10 @@ function startBillPrint(html, options = {}) {
     window.removeEventListener("afterprint", cleanup);
   };
   window.addEventListener("afterprint", cleanup);
-  setTimeout(() => window.print(), 100);
+  openPrintWhenReady(printArea).catch((error) => {
+    cleanup();
+    alert(`Bill print could not open: ${error.message}`);
+  });
 }
 
 function startPackingListPrint(html) {
@@ -26853,7 +26974,10 @@ function startPackingListPrint(html) {
     window.removeEventListener("afterprint", cleanup);
   };
   window.addEventListener("afterprint", cleanup);
-  setTimeout(() => window.print(), 100);
+  openPrintWhenReady(printArea).catch((error) => {
+    cleanup();
+    alert(`Packing List print could not open: ${error.message}`);
+  });
 }
 
 function startHallmarkTagPrint(html, afterPrint = null, options = {}) {
@@ -26866,10 +26990,8 @@ function startHallmarkTagPrint(html, afterPrint = null, options = {}) {
     alert("No eligible Bill item is available for tag printing.");
     return false;
   }
-  const qrHolders = printArea.querySelectorAll("[data-qr-value]");
-  const renderedQrCodes = renderQrCodes(printArea);
-  const failedQrCodes = printArea.querySelectorAll('[data-qr-rendered="error"]');
-  if (qrHolders.length && (renderedQrCodes < qrHolders.length || failedQrCodes.length)) {
+  const qrStatus = preparePrintableQrCodes(printArea);
+  if (qrStatus.total && (qrStatus.ready !== qrStatus.total || qrStatus.failed)) {
     printArea.innerHTML = "";
     alert("Tag QR codes could not be generated. Refresh the latest ERP version and try again.");
     return false;
@@ -26891,15 +27013,15 @@ function startHallmarkTagPrint(html, afterPrint = null, options = {}) {
     cleanup();
   };
   window.addEventListener("afterprint", handleAfterPrint);
-  const printStarted = printHallmarkTagsWhenReady(printArea);
-  if (!printStarted) cleanup();
-  return printStarted;
+  printHallmarkTagsWhenReady(printArea).then((printStarted) => {
+    if (!printStarted) cleanup();
+  });
+  return true;
 }
 
-function printHallmarkTagsWhenReady(printArea) {
+async function printHallmarkTagsWhenReady(printArea) {
   try {
-    printArea.getBoundingClientRect();
-    window.print();
+    await openPrintWhenReady(printArea);
     return true;
   } catch (error) {
     alert(`Tag print could not open: ${error.message}`);
