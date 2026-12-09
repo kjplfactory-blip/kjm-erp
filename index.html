@@ -21,7 +21,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v789</small>
+        <small class="app-version-badge">App v791</small>
           </div>
         </div>
         <label>User
@@ -130,16 +130,16 @@
             <small id="job-card-search-status" class="scan-status job-card-search-status">Press / to search</small>
             <div id="universal-search-results" class="universal-search-results hidden" role="listbox" aria-label="ERP search results"></div>
           </div>
-          <div class="top-action-group scanner-group" aria-label="USB barcode and QR scanner">
+          <div class="top-action-group scanner-group" aria-label="USB and QR scanner">
             <label class="global-scan-label">
-              <span>USB Barcode Scanner</span>
-              <input id="global-barcode-scan" class="global-barcode-input" placeholder="Scan anywhere: PR / HUID / Barcode" autocomplete="off">
+              <span>USB / QR Scanner</span>
+              <input id="global-barcode-scan" class="global-barcode-input" placeholder="Scan anywhere: PR / HUID / QR" autocomplete="off">
             </label>
             <button id="focus-barcode-scan" class="ghost-button" type="button">Camera Scan</button>
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-          <span class="app-version-badge">App v789</span>
+          <span class="app-version-badge">App v791</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -419,7 +419,7 @@
                 <button id="catalogue-print" type="button" disabled>Enter Client Details & Print</button>
               </div>
             </div>
-            <p id="catalogue-barcode-status" class="catalogue-barcode-status">Scan a product barcode to add its Design No. and PR No. Scan the same PR again to increase quantity.</p>
+            <p id="catalogue-barcode-status" class="catalogue-barcode-status">Scan a product QR to add its Design No. and PR No. Scan the same PR again to increase quantity.</p>
             <div id="catalogue-selected-list" class="catalogue-selected-list"></div>
           </section>
         </div>
@@ -657,7 +657,7 @@
                 </label>
                 <label class="job-order-search-field" for="barcode-scan">
                   <span>Scan Product</span>
-                  <input id="barcode-scan" class="search" placeholder="Scan barcode / QR / PR">
+                  <input id="barcode-scan" class="search" placeholder="Scan QR / PR">
                 </label>
               </div>
             </div>
@@ -2952,7 +2952,7 @@
         <label>Balance Wax Stone (g) <input name="balanceWaxStone" type="number" readonly></label>
         <label>Balance Net Gold (g) <input name="balanceNetWeight" type="number" readonly></label>
         <label class="full-row">Narration <input name="narration" value="Fitting Items" readonly></label>
-        <p class="dialog-note">The split card receives a new JOB-S number, PR number, barcode, and LOT number. No factory stock movement is booked during a split.</p>
+        <p class="dialog-note">The split card receives a new JOB-S number, PR number, QR code, and LOT number. No factory stock movement is booked during a split.</p>
         <div class="dialog-actions">
           <button class="ghost-button" type="button" id="cancel-fitting-items-split">Cancel</button>
           <button type="submit">Create Split Card</button>
@@ -3048,11 +3048,11 @@
       <div class="dialog-card barcode-generator-dialog">
         <div class="dialog-header">
           <div>
-            <h2>Phone Barcode & QR Generator</h2>
+            <h2>Phone Item QR Generator</h2>
             <p id="barcode-generator-summary" class="dialog-note"></p>
           </div>
           <div class="row-actions">
-            <button type="button" id="print-generated-barcode">Print Barcode + QR</button>
+            <button type="button" id="print-generated-barcode">Print Item QR</button>
             <button class="ghost-button" type="button" id="close-barcode-generator">Close</button>
           </div>
         </div>
@@ -3064,8 +3064,8 @@
       <div class="dialog-card camera-scanner-dialog">
         <div class="dialog-header">
           <div>
-            <h2 id="product-camera-title">Scan Product Barcode / QR</h2>
-            <p id="product-camera-note" class="dialog-note">Point the rear camera at the ERP barcode or QR code. Scanning only displays product details and does not change any data.</p>
+            <h2 id="product-camera-title">Scan Product QR</h2>
+            <p id="product-camera-note" class="dialog-note">Point the rear camera at the item QR code. Scanning only displays product details and does not change any data.</p>
           </div>
           <div class="row-actions">
             <button class="ghost-button hidden" type="button" id="scan-another-product">Scan Another</button>
@@ -3085,13 +3085,13 @@
             <div class="camera-scan-guide" aria-hidden="true"><span></span></div>
             <div class="camera-scanner-fallback">
               <label class="camera-photo-button">
-                Scan Barcode Photo
+                Scan QR Photo
                 <input id="product-barcode-photo" type="file" accept="image/*" capture="environment">
               </label>
               <span>or</span>
               <label>
-                Enter PR / HUID / Barcode
-                <input id="product-camera-manual-code" autocomplete="off" placeholder="Type or paste barcode">
+                Enter PR / HUID / QR
+                <input id="product-camera-manual-code" autocomplete="off" placeholder="Type or paste PR / HUID / QR">
               </label>
               <button class="ghost-button" type="button" id="check-product-camera-code">Scan Code</button>
             </div>

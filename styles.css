@@ -4803,6 +4803,15 @@ th {
   width: 180px;
 }
 
+.generated-qr-only {
+  display: grid;
+  place-items: center;
+}
+
+.generated-qr-only .qr-code-canvas {
+  width: min(240px, 70vw);
+}
+
 .barcode-readable-text {
   display: grid;
   gap: 8px;
@@ -8720,6 +8729,16 @@ dialog::backdrop {
   width: 112px;
 }
 
+.job-item-code-pair.job-item-qr-only {
+  grid-template-columns: minmax(132px, 160px);
+  justify-content: end;
+  width: min(160px, 100%);
+}
+
+.job-item-code-pair.job-item-qr-only .qr-code-canvas {
+  width: 150px;
+}
+
 .job-item-barcode .barcode-wrap,
 .job-item-barcode .barcode {
   width: 100%;
@@ -11128,6 +11147,16 @@ body.measuring-transfer-bag .global-print-area {
   height: 8mm;
 }
 
+.transfer-bag-barcode .qr-code-wrap,
+.transfer-bag-barcode .qr-code-canvas {
+  width: 13mm;
+  max-width: 13mm;
+}
+
+.transfer-bag-barcode .qr-code-canvas {
+  padding: 0.4mm;
+}
+
 .transfer-bag-page.many-items {
   gap: 1.4mm;
   padding: 3mm;
@@ -11757,6 +11786,24 @@ body.measuring-transfer-bag .global-print-area {
   letter-spacing: 0.2px;
 }
 
+.hallmark-tag-qr {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.hallmark-tag-qr .qr-code-wrap,
+.hallmark-tag-qr .qr-code-canvas {
+  width: 12.4mm;
+  max-width: 12.4mm;
+}
+
+.hallmark-tag-qr .qr-code-canvas {
+  padding: 0.35mm;
+}
+
 .bill-tags-document {
   width: 210mm;
   min-width: 210mm;
@@ -11900,8 +11947,9 @@ body.measuring-transfer-bag .global-print-area {
 }
 
 .bill-tag-content {
+  position: relative;
   display: grid;
-  grid-template-rows: 2.5mm 2.05mm 2.2mm 1.8mm minmax(7.2mm, 1fr) 4.7mm;
+  grid-template-rows: 2.5mm 2.05mm 2.2mm 1.8mm minmax(0, 1fr);
   gap: 0.12mm;
   width: 94%;
   min-width: 94%;
@@ -12021,8 +12069,9 @@ body.measuring-transfer-bag .global-print-area {
 
 .bill-tag-weights {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.18mm;
+  margin-right: 15.4mm;
 }
 
 .bill-tag-weights span {
@@ -12070,6 +12119,36 @@ body.measuring-transfer-bag .global-print-area {
   min-height: 0;
   overflow: hidden;
   place-items: center;
+}
+
+.bill-tag-qr {
+  position: absolute;
+  right: 0.5mm;
+  bottom: 0.5mm;
+  width: 14.4mm;
+  height: 14.4mm;
+  background: #ffffff;
+}
+
+.bill-tag-qr .qr-code-wrap,
+.bill-tag-qr .qr-code-canvas {
+  width: 14.4mm;
+  max-width: 14.4mm;
+}
+
+.bill-tag-qr .qr-code-canvas {
+  padding: 0.45mm;
+}
+
+.print-code-pair.print-qr-only {
+  grid-template-columns: 1fr;
+  place-items: center;
+}
+
+.print-code-pair.print-qr-only .qr-code-wrap,
+.print-code-pair.print-qr-only .qr-code-canvas {
+  width: 16mm;
+  max-width: 16mm;
 }
 
 .bill-tag-barcode .detail-barcode-wrap {

@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v789";
+const APP_VERSION = "v791";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -2162,7 +2162,11 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
   });
   if (!sourceIssued) {
     state.safeItems = safeItemsBeforeTransaction;
-    alert(`The selected ${issueSourceName} holding could not issue GW ${gram(issuedWeight)} as Net Gold ${gram(netMetalIssuedWeight)} plus Stone ${gram(allocatedStoneWeight)}. No stock was changed.`);
+    const otherEmbeddedNonGold = Number(weight3(Math.max(
+      issueComposition.totalEmbeddedNonGoldWeight - issueComposition.totalStoneWeight,
+      0,
+    )));
+    alert(`The selected ${issueSourceName} holding could not issue GW ${gram(issuedWeight)} as Net Gold ${gram(netMetalIssuedWeight)} plus Stone ${gram(issueComposition.totalStoneWeight)}${otherEmbeddedNonGold > 0.0005 ? ` plus Other Non-Gold ${gram(otherEmbeddedNonGold)}` : ""}. No stock was changed.`);
     return;
   }
   try {
@@ -14156,12 +14160,14 @@ function itemQrLookupValue(value = "") {
 }
 
 function qrCodeHtml(value, options = {}) {
-  const code = barcodeSafeText(value, 60);
+  const code = barcodeSafeText(options.labelText || value, 80);
   if (!code) return "";
-  const payload = options.raw ? String(value || "") : itemQrLookupValue(code);
+  const payload = options.raw ? String(value || "").trim().slice(0, 1800) : itemQrLookupValue(code);
   const label = options.label === false ? "" : `<small>${escapeHtml(code)}</small>`;
   return `<div class="qr-code-wrap" data-qr-value="${escapeHtml(payload)}" aria-label="QR code for ${escapeHtml(code)}"><span class="qr-code-canvas"></span>${label}</div>`;
 }
+
+const qrImageDataCache = new Map();
 
 function renderQrCodes(rootDocument = document) {
   const QrConstructor = rootDocument.defaultView?.QRCode || window.QRCode;
@@ -14172,9 +14178,21 @@ function renderQrCodes(rootDocument = document) {
     if (holder.dataset.qrRendered === "true") return;
     const target = holder.querySelector(".qr-code-canvas") || holder;
     target.innerHTML = "";
+    const payload = holder.dataset.qrValue || "";
+    const cachedImage = qrImageDataCache.get(payload);
+    if (cachedImage) {
+      const image = rootDocument.createElement("img");
+      image.src = cachedImage;
+      image.alt = "QR code";
+      target.classList.add("qr-fallback-only");
+      target.appendChild(image);
+      holder.dataset.qrRendered = "true";
+      rendered += 1;
+      return;
+    }
     try {
       new QrConstructor(target, {
-        text: holder.dataset.qrValue || "",
+        text: payload,
         width: 160,
         height: 160,
         colorDark: "#000000",
@@ -14190,6 +14208,11 @@ function renderQrCodes(rootDocument = document) {
         fallbacks.slice(1).forEach((node) => node.remove());
       }
       target.classList.toggle("qr-fallback-only", !canvases.length && fallbacks.length > 0);
+      const dataUrl = canvases[0]?.toDataURL?.("image/png");
+      if (dataUrl) {
+        if (qrImageDataCache.size >= 500) qrImageDataCache.clear();
+        qrImageDataCache.set(payload, dataUrl);
+      }
       holder.dataset.qrRendered = "true";
       rendered += 1;
     } catch (error) {
@@ -15241,7 +15264,10 @@ function issueFromSafeItem(itemId, weight, reference, sourceId = "", issueDetail
   const issueSourceType = issueDetails.sourceType || "factory-issue";
   const take = Number(weight3(weight));
   const itemNet = safeItemAvailableWeight(item);
-  if (take <= 0 || take > itemNet + 0.0005) return false;
+  // A pooled casting source can contain a component-only row whose gold is
+  // zero. Allow that row to move when its explicit wax/non-gold composition
+  // has weight, while still rejecting an empty or negative issue below.
+  if (take < 0 || take > itemNet + 0.0005) return false;
   const itemGross = Number(item.grossWeight || itemNet);
   const itemWax = safeItemWaxStoneWeight(item);
   const itemNonGoldBreakdown = safeItemNonGoldBreakdown(item);
@@ -15274,6 +15300,7 @@ function issueFromSafeItem(itemId, weight, reference, sourceId = "", issueDetail
     : normalizeNonGoldBreakdown(proportionalNonGoldBreakdown);
   const nonGoldTake = Number(weight3(Math.min(itemNonGold, nonGoldBreakdownTotal(nonGoldTakeBreakdown))));
   const calculatedGrossTake = Number(weight3(take + issuedWax + nonGoldTake));
+  if (take <= 0.0005 && calculatedGrossTake <= 0.0005) return false;
   const explicitGross = Object.prototype.hasOwnProperty.call(issueDetails, "grossWeight");
   const grossTake = explicitGross
     ? Number(weight3(Math.max(Number(issueDetails.grossWeight || 0), 0)))
@@ -15341,10 +15368,15 @@ function issueFromSafeSelection(selection, weight, reference, sourceId = "", iss
 }
 
 function issueFromSafeGroup(group, weight, reference, sourceId = "", issueDetails = {}) {
+  const safeItemsBeforeIssue = structuredClone(state.safeItems || []);
   let remainingNet = Number(weight3(weight));
   let remainingWax = Number(weight3(issueDetails.waxStoneWeight || 0));
   let remainingExternalWax = Number(weight3(issueDetails.externalWaxStoneWeight || 0));
   let remainingNonGoldBreakdown = normalizeNonGoldBreakdown(issueDetails.nonGoldBreakdown, issueDetails.nonGoldCategory, issueDetails.nonGoldWeight);
+  const hasRemainingComposition = () => remainingNet > 0.0005
+    || remainingWax > 0.0005
+    || remainingExternalWax > 0.0005
+    || nonGoldBreakdownTotal(remainingNonGoldBreakdown) > 0.0005;
   const requestedMaterials = Object.keys(remainingNonGoldBreakdown);
   const items = [...(group.items || [])].sort((a, b) => {
     const requestedCompositionWeight = (item) => {
@@ -15356,19 +15388,12 @@ function issueFromSafeGroup(group, weight, reference, sourceId = "", issueDetail
     return String(a.date || "").localeCompare(String(b.date || ""));
   });
   for (const item of items) {
-    if (remainingNet <= 0.0005) break;
+    if (!hasRemainingComposition()) break;
     const itemNet = safeItemAvailableWeight(item);
-    if (itemNet <= 0) continue;
-    const takeNet = Number(weight3(Math.min(itemNet, remainingNet)));
     const takeStoredWax = Number(weight3(Math.min(
       safeItemWaxStoneWeight(item),
       Math.max(remainingWax - remainingExternalWax, 0),
     )));
-    const takeExternalWax = Number(weight3(Math.min(
-      remainingExternalWax,
-      Math.max(remainingWax - takeStoredWax, 0),
-    )));
-    const takeWax = Number(weight3(takeStoredWax + takeExternalWax));
     const itemBreakdown = safeItemNonGoldBreakdown(item);
     const takeNonGoldBreakdown = {};
     Object.entries(remainingNonGoldBreakdown).forEach(([materialType, requested]) => {
@@ -15376,7 +15401,20 @@ function issueFromSafeGroup(group, weight, reference, sourceId = "", issueDetail
       if (take > 0) takeNonGoldBreakdown[materialType] = take;
     });
     const takeNonGoldWeight = nonGoldBreakdownTotal(takeNonGoldBreakdown);
+    // External stone is physically inside an older GW-only source row but was
+    // previously counted as gold. Reserve it from that row's recorded net
+    // before allocating the true net gold, otherwise gross is double-counted.
+    const takeExternalWax = Number(weight3(Math.min(
+      remainingExternalWax,
+      Math.max(itemNet, 0),
+    )));
+    const takeNet = Number(weight3(Math.min(
+      remainingNet,
+      Math.max(itemNet - takeExternalWax, 0),
+    )));
+    const takeWax = Number(weight3(takeStoredWax + takeExternalWax));
     const takeGross = Number(weight3(takeNet + takeWax + takeNonGoldWeight));
+    if (takeGross <= 0.0005) continue;
     const issued = issueFromSafeItem(item.id, takeNet, reference, sourceId, {
       ...issueDetails,
       grossWeight: takeGross,
@@ -15385,16 +15423,21 @@ function issueFromSafeGroup(group, weight, reference, sourceId = "", issueDetail
       nonGoldBreakdown: takeNonGoldBreakdown,
       nonGoldWeight: takeNonGoldWeight,
     });
-    if (!issued) return false;
+    if (!issued) {
+      state.safeItems = safeItemsBeforeIssue;
+      return false;
+    }
     remainingNet = Number(weight3(remainingNet - takeNet));
     remainingWax = Number(weight3(Math.max(remainingWax - takeWax, 0)));
     remainingExternalWax = Number(weight3(Math.max(remainingExternalWax - takeExternalWax, 0)));
     remainingNonGoldBreakdown = subtractNonGoldBreakdown(remainingNonGoldBreakdown, takeNonGoldBreakdown);
   }
-  return remainingNet <= 0.0005
+  const completed = remainingNet <= 0.0005
     && remainingWax <= 0.0005
     && remainingExternalWax <= 0.0005
     && nonGoldBreakdownTotal(remainingNonGoldBreakdown) <= 0.0005;
+  if (!completed) state.safeItems = safeItemsBeforeIssue;
+  return completed;
 }
 
 function factoryInWeight() {
@@ -22904,9 +22947,11 @@ function jobItemDetailHtml(order) {
           <span>${escapeHtml(order.customer || "-")} / ${escapeHtml(order.jobNumber || order.number || "-")}</span>
           <span class="status ${statusClass(order.status || currentStage)}">${escapeHtml(currentStage)}</span>
         </div>
-        <div class="job-item-code-pair">
-          <div class="job-item-barcode">${barcodeSvg(order.barcode || order.productionNo || order.number)}</div>
-          ${qrCodeHtml(order.barcode || order.productionNo || order.number)}
+        <div class="job-item-code-pair job-item-qr-only">
+          ${qrCodeHtml(itemBarcodePayload(order), {
+            raw: true,
+            labelText: order.productionNo || order.number || "PR Item",
+          })}
         </div>
       </div>
       <div class="job-item-detail-grid">
@@ -23070,6 +23115,13 @@ function itemBarcodeDetails(order = {}) {
   const customer = findById("customers", order.customerId) || {};
   const billEntry = findBillItemForOrder(order);
   const billItem = billEntry?.item || {};
+  const nonGold = billItemNonGoldBreakup(billItem, order);
+  const finalGw = billItem.finalGw ?? order.finalGw ?? order.finishedGrossWeight ?? "";
+  const netWeight = billItem.netWeight ?? order.netWeight ?? (
+    finalGw !== "" && finalGw !== null && finalGw !== undefined
+      ? Math.max(Number(finalGw || 0) - Number(nonGold.total || 0), 0)
+      : ""
+  );
   return {
     productionNo: order.productionNo || order.number || "",
     jobNumber: order.jobNumber || "",
@@ -23086,31 +23138,35 @@ function itemBarcodeDetails(order = {}) {
     dueDate: order.dueDate || "",
     lot: lot.number || "",
     department: lot.currentDepartment || lot.karigarName || "",
-    gw: billItem.finalGw !== undefined ? weight3(billItem.finalGw) : "",
-    netWeight: billItem.netWeight !== undefined ? weight3(billItem.netWeight) : "",
+    gw: finalGw !== "" && finalGw !== null && finalGw !== undefined ? weight3(finalGw) : "",
+    netWeight: netWeight !== "" && netWeight !== null && netWeight !== undefined ? weight3(netWeight) : "",
+    stoneWeight: weight3(nonGold.stoneWeight || 0),
+    stonePieces: billTagStonePieceCount({ ...billItem, order }, order),
+    blackBeadsWeight: weight3(nonGold.blackBeadsWeight || 0),
+    motiWeight: weight3(nonGold.motiWeight || 0),
+    mopWeight: weight3(nonGold.mopWeight || 0),
+    springWeight: weight3(nonGold.springWeight || 0),
+    otherNonGoldWeight: weight3(nonGold.otherNonGoldWeight || 0),
+    fittingAccessories: jobItemFittingAccessoryNames(order).join(" / "),
   };
 }
 
 function itemBarcodePayload(order = {}) {
   const details = itemBarcodeDetails(order);
-  return barcodeSafeText([
-    `KJM`,
-    `PR:${details.productionNo}`,
-    `JOB:${details.jobNumber}`,
-    `CUSTOMER:${details.customer}`,
-    details.phone ? `PHONE:${details.phone}` : "",
-    `DESIGN:${details.design}`,
-    `CAT:${details.category}`,
-    details.size ? `SIZE:${details.size}` : "",
-    `COLOR:${details.color}`,
-    `PURITY:${details.purity}`,
-    `STATUS:${details.status}`,
-    details.dueDate ? `DUE:${details.dueDate}` : "",
-    details.lot ? `LOT:${details.lot}` : "",
-    details.department ? `DEPT:${details.department}` : "",
-    details.gw ? `GW:${details.gw}` : "",
-    details.netWeight ? `NET:${details.netWeight}` : "",
-  ].filter(Boolean).join(" | "));
+  return [
+    "KHUSHALI JEWELLS MANUFACTURING",
+    `PR: ${details.productionNo || "-"}`,
+    `DESIGN: ${details.design || "-"} | CATEGORY: ${details.category || "-"}`,
+    `JOB: ${details.jobNumber || "-"} | LOT: ${details.lot || "-"}`,
+    `CUSTOMER: ${details.customer || "-"}`,
+    details.phone ? `PHONE: ${details.phone}` : "",
+    `PURITY: ${details.purity || "-"} | COLOUR: ${details.color || "-"}${details.size ? ` | SIZE: ${details.size}` : ""}`,
+    `STATUS: ${details.status || "-"}${details.department ? ` | DEPT: ${details.department}` : ""}`,
+    `GW: ${details.gw || "PENDING"} g | NET WT: ${details.netWeight || "PENDING"} g`,
+    `STONE: ${details.stoneWeight} g / ${details.stonePieces} pcs | BB: ${details.blackBeadsWeight} g`,
+    `MOTI: ${details.motiWeight} g | MOP: ${details.mopWeight} g | SPRING: ${details.springWeight} g | OTHER: ${details.otherNonGoldWeight} g`,
+    details.fittingAccessories ? `FITTING: ${details.fittingAccessories}` : "",
+  ].filter(Boolean).map((line) => String(line).replace(/[\r\n]+/g, " ").trim()).join("\n").slice(0, 1800);
 }
 
 function itemBarcodeDetailGridHtml(order = {}) {
@@ -23136,16 +23192,16 @@ function itemBarcodeDetailGridHtml(order = {}) {
 
 function itemBarcodeGeneratorHtml(order = {}) {
   const details = itemBarcodeDetails(order);
-  const payload = details.productionNo || order.barcode || order.number || "";
+  const lookupCode = details.productionNo || order.barcode || order.number || "";
+  const payload = itemBarcodePayload(order);
   return `
     <section class="barcode-generator-card">
-      <div class="generated-barcode-box generated-code-pair">
-        ${code128BarcodeSvg(payload, { maxLength: 60 })}
-        ${qrCodeHtml(payload)}
+      <div class="generated-barcode-box generated-qr-only">
+        ${qrCodeHtml(payload, { raw: true, labelText: lookupCode })}
       </div>
       <div class="barcode-readable-text">
-        <b>Scanner lookup code:</b>
-        <p>${escapeHtml(payload)}</p>
+        <b>QR item code:</b>
+        <p>${escapeHtml(lookupCode)}</p>
       </div>
       ${itemBarcodeDetailGridHtml(order)}
     </section>
@@ -26804,6 +26860,7 @@ function startHallmarkTagPrint(html, afterPrint = null, options = {}) {
   const printArea = getGlobalPrintArea();
   const isA6 = options.pageSize === "a6";
   printArea.innerHTML = html;
+  renderQrCodes(printArea);
   setPrintPageSize(isA6 ? "bill-tags-a6" : "hallmark-tags");
   document.body.classList.add("printing-hallmark-tags");
   document.body.classList.toggle("printing-bill-tags-a6", isA6);
@@ -27393,6 +27450,33 @@ function setOfficeDialogItemsChecked(checked) {
   });
 }
 
+function billTagQrPayload(lot = {}, bill = {}, item = {}, order = {}) {
+  const productionNo = item.productionNo || order.productionNo || order.number || "-";
+  const designName = item.itemName || jobItemDisplayName(order) || item.design || order.designNo || designLabel(order.designId) || "-";
+  const customer = String(item.customer || order.customer || bill.customer || lot.customer || "-").trim() || "-";
+  const nonGold = billItemNonGoldBreakup(item, order);
+  const stoneBreakdown = billItemStoneWeightBreakdown({ ...item, stoneWeight: item.stoneWeight ?? nonGold.stoneWeight });
+  const stonePieces = billTagStonePieceCount({ ...item, order }, order);
+  const finalGw = Number(item.finalGw || 0);
+  const netWeight = item.netWeight !== undefined && item.netWeight !== null && item.netWeight !== ""
+    ? Number(item.netWeight || 0)
+    : Math.max(finalGw - Number(nonGold.total || 0), 0);
+  const fittingNames = jobItemFittingAccessoryNames(order).join(" / ");
+  return [
+    "KHUSHALI JEWELLS MANUFACTURING",
+    `PR: ${productionNo}`,
+    `DESIGN: ${designName} | CATEGORY: ${item.category || order.category || "-"}`,
+    `JOB: ${lot.orderNumber || order.jobNumber || lot.number || "-"} | BILL: ${bill.billNo || "-"}`,
+    `CUSTOMER: ${customer}`,
+    `PURITY: ${item.purity || order.purity || "-"} | COLOUR: ${item.color || order.color || "-"}${billItemSizeText(item, order) ? ` | SIZE: ${billItemSizeText(item, order)}` : ""}`,
+    `GW: ${weight3(finalGw)} g | NET WT: ${weight3(netWeight)} g`,
+    `STONE: ${weight3(stoneBreakdown.totalStoneWeight)} g / ${stonePieces} pcs | SW: ${weight3(stoneBreakdown.swStoneWeight)} g | CLR: ${weight3(stoneBreakdown.colourStoneWeight)} g`,
+    `BB: ${weight3(nonGold.blackBeadsWeight)} g | MOTI: ${weight3(nonGold.motiWeight)} g | MOP: ${weight3(nonGold.mopWeight)} g`,
+    `SPRING: ${weight3(nonGold.springWeight)} g | OTHER: ${weight3(nonGold.otherNonGoldWeight)} g`,
+    fittingNames ? `FITTING: ${fittingNames}` : "",
+  ].filter(Boolean).map((line) => String(line).replace(/[\r\n]+/g, " ").trim()).join("\n").slice(0, 1800);
+}
+
 function hallmarkedTagPrintHtml(entries = []) {
   return `
     <section class="hallmark-tags-document">
@@ -27429,8 +27513,12 @@ function hallmarkedTagHtml({ lot, bill, item, order }) {
         <div class="hallmark-tag-line"><b>GW</b> ${weight3(item.finalGw)} <b>ST</b> ${weight3(nonGold.stoneWeight)} <b>NET</b> ${weight3(item.netWeight)} <b>Job</b> ${escapeHtml(lot.orderNumber || lot.number || "-")}</div>
         <div class="hallmark-tag-line">${escapeHtml(order.customer || "-")} / ${escapeHtml(manufacturingOrderTypeLabel(order.customer || ""))} / ${escapeHtml(nonGoldText)}</div>
       </div>
-      <div class="hallmark-tag-barcode">
-        ${productionNo ? barcodeSvg(productionNo) : ""}
+      <div class="hallmark-tag-barcode hallmark-tag-qr">
+        ${productionNo ? qrCodeHtml(billTagQrPayload(lot, bill, item, order), {
+          raw: true,
+          label: false,
+          labelText: productionNo,
+        }) : ""}
       </div>
     </article>
   `;
@@ -27488,7 +27576,7 @@ function billTagHtml(lot, bill, item = {}) {
   const itemDetail = billTagIndividualItemDetail(item, order);
   const stoneBreakdown = billItemStoneWeightBreakdown(item);
   const stonePieceCount = billTagStonePieceCount(item, order);
-  const barcodeValue = productionNo || `${lot.number || "LOT"}-${item.index + 1}`;
+  const qrLabel = productionNo || `${lot.number || "LOT"}-${item.index + 1}`;
   return `
     <article class="bill-tag-card${customerOrderClass}">
       <div class="bill-tag-content">
@@ -27516,25 +27604,14 @@ function billTagHtml(lot, bill, item = {}) {
           ${billTagWeight("SPRING", item.springWeight)}
           ${billTagWeight("OTHER", item.otherNonGoldWeight)}
         </div>
-        <div class="bill-tag-barcode">${billTagBarcodeImage(barcodeValue)}</div>
+        <div class="bill-tag-barcode bill-tag-qr">${qrCodeHtml(billTagQrPayload(lot, bill, item, order), {
+          raw: true,
+          label: false,
+          labelText: qrLabel,
+        })}</div>
       </div>
     </article>
   `;
-}
-
-const billTagBarcodeImageCache = new Map();
-
-function billTagBarcodeImage(value) {
-  const text = barcodeSafeText(value, 60);
-  if (billTagBarcodeImageCache.has(text)) return billTagBarcodeImageCache.get(text);
-  const barcodeHtml = code128BarcodeSvg(text, { maxLength: 60 });
-  const rawSvg = barcodeHtml.match(/<svg[\s\S]*?<\/svg>/)?.[0] || "";
-  const svg = rawSvg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ');
-  const image = svg
-    ? `<div class="barcode-wrap detail-barcode-wrap"><img class="barcode code128-barcode" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}" alt=""><small>${escapeHtml(text)}</small></div>`
-    : barcodeHtml;
-  billTagBarcodeImageCache.set(text, image);
-  return image;
 }
 
 function billTagWeight(label, value, extraClass = "") {
@@ -28205,7 +28282,7 @@ function fittingAccessoriesTransferBagPrintHtml(job = {}) {
   const historyRows = fittingTransferBagHistoryRows(lots, 7);
   const allocationRows = fittingTransferBagAllocationRows(job, 5);
   const printDate = new Date().toLocaleDateString("en-IN");
-  const qr = qrCodeHtml(jobNumber, { label: false });
+  const qr = qrCodeHtml(jobNumber, { raw: true, label: false, labelText: jobNumber });
   return `
     <div class="transfer-bag-print fitting-transfer-bag-print">
       <section class="${detailPageClasses}" data-transfer-item-page>
@@ -28356,7 +28433,7 @@ function jobCardTransferBagPrintHtml(job, jobOrders = []) {
         </section>
         <div class="transfer-bag-footer">
           <span>${escapeHtml(jobNumber)} / ${escapeHtml(lotNumbers)}</span>
-          <div class="transfer-bag-barcode">${barcodeSvg(jobNumber)}</div>
+          <div class="transfer-bag-barcode">${qrCodeHtml(jobNumber, { raw: true, label: false, labelText: jobNumber })}</div>
         </div>
       </section>
     `;
@@ -28398,7 +28475,7 @@ function jobCardTransferBagPrintHtml(job, jobOrders = []) {
         </section>
         <div class="transfer-bag-footer">
           <span>${escapeHtml(jobNumber)} / ${escapeHtml(lotNumbers)}</span>
-          <div class="transfer-bag-barcode">${barcodeSvg(jobNumber)}</div>
+          <div class="transfer-bag-barcode">${qrCodeHtml(jobNumber, { raw: true, label: false, labelText: jobNumber })}</div>
         </div>
       </section>
       ${continuationPages}
@@ -28426,7 +28503,7 @@ function jobCardTransferBagPrintHtml(job, jobOrders = []) {
           </section>
           <div class="transfer-bag-footer">
             <span>${escapeHtml(jobNumber)} / ${escapeHtml(lotNumbers)}</span>
-            <div class="transfer-bag-barcode">${barcodeSvg(jobNumber)}</div>
+            <div class="transfer-bag-barcode">${qrCodeHtml(jobNumber, { raw: true, label: false, labelText: jobNumber })}</div>
           </div>
         </section>
       </template>
@@ -28456,7 +28533,7 @@ function jobCardTransferBagPrintHtml(job, jobOrders = []) {
         </section>
         <div class="transfer-bag-footer">
           <span>${escapeHtml(jobNumber)} / ${escapeHtml(lotNumbers)}</span>
-          <div class="transfer-bag-barcode">${barcodeSvg(jobNumber)}</div>
+          <div class="transfer-bag-barcode">${qrCodeHtml(jobNumber, { raw: true, label: false, labelText: jobNumber })}</div>
         </div>
       </section>
     </div>
@@ -28850,6 +28927,7 @@ function combinedBagPrintItem(items) {
     barcodeValues: items.map((item) => ({
       label: printBagItemKeyForOrder(item),
       value: item.barcode || item.productionNo || item.number,
+      order: item,
     })).filter((item) => item.value),
   };
 }
@@ -28872,8 +28950,8 @@ function combinedCbPrintItem(items) {
     number: items.map((item) => item.number || item.productionNo).filter(Boolean).join(" / "),
     bagItemLabels: [clLabel, cgLabel],
     barcodeValues: [
-      { label: clLabel, value: cl.barcode || cl.productionNo || cl.number },
-      { label: cgLabel, value: cg.barcode || cg.productionNo || cg.number },
+      { label: clLabel, value: cl.barcode || cl.productionNo || cl.number, order: cl },
+      { label: cgLabel, value: cg.barcode || cg.productionNo || cg.number, order: cg },
     ].filter((item) => item.value),
   };
 }
@@ -28940,7 +29018,7 @@ function printJobItemHtml(job, entry) {
   const isCustomerOrder = isManufacturingCustomerOrder(customerName);
   const barcodeValues = order.barcodeValues?.length
     ? order.barcodeValues
-    : [{ label: "", value: order.barcode || order.productionNo || order.number }];
+    : [{ label: "", value: order.barcode || order.productionNo || order.number, order }];
   const motiDetailsHtml = printMotiDetailsHtml(design, order, bagItems);
   return `
     <article class="print-job-item ${isCustomerOrder ? "customer-order-print" : ""}">
@@ -28983,9 +29061,12 @@ function printJobItemHtml(job, entry) {
         ${barcodeValues.map((barcode) => `
           <div class="barcode-box">
             ${barcode.label ? `<b>${escapeHtml(barcode.label)}</b>` : ""}
-            <div class="print-code-pair">
-              ${barcodeSvg(barcode.value)}
-              ${qrCodeHtml(barcode.value, { label: false })}
+            <div class="print-code-pair print-qr-only">
+              ${qrCodeHtml(itemBarcodePayload(barcode.order || findOrderByBarcode(barcode.value) || {}), {
+                raw: true,
+                label: false,
+                labelText: barcode.value,
+              })}
             </div>
           </div>
         `).join("")}
@@ -49537,7 +49618,7 @@ async function openOfficeItemView(key) {
             : '<div class="empty sold-image-empty">No design image found for this item.</div>'}
           <strong>${escapeHtml(designText(design) || order.designNo || "-")}</strong>
           <span>${escapeHtml(order.category || design.category || "-")}</span>
-          ${item.productionNo || order.productionNo ? barcodeSvg(item.productionNo || order.productionNo) : ""}
+          ${item.productionNo || order.productionNo ? qrCodeHtml(billTagQrPayload(lot, bill, item, order), { raw: true, labelText: item.productionNo || order.productionNo }) : ""}
         </div>
         <div class="sold-detail-panel">
           <div class="panel-heading">
@@ -49587,6 +49668,7 @@ async function openOfficeItemView(key) {
       </div>
     `;
   }
+  renderQrCodes(content);
   if (!dialog.open) dialog.showModal();
 }
 
