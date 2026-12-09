@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v793";
+const APP_VERSION = "v794";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -4325,7 +4325,7 @@ function saveBillFromForm(closeDialog = false, options = {}) {
   const data = getFormData(form);
   const lot = findById("lots", data.lotId);
   if (!lot) return null;
-  const existingBill = lot.bill || state.bills?.find((item) => item.lotId === lot.id) || {};
+  const existingBill = resolvedBillRecordForLot(lot);
   const existingBillIndex = (state.bills || []).findIndex((item) => item.lotId === lot.id);
   const normalizedBillNo = String(data.billNo || "").trim().toUpperCase();
   const duplicateBill = (state.bills || []).find((item) => (
@@ -26912,7 +26912,7 @@ function printBillFromDialog() {
   if (!form) return;
   const lot = findById("lots", form.lotId.value);
   if (!lot) return;
-  const existingBill = lot.bill || state.bills?.find((item) => item.lotId === lot.id) || {};
+  const existingBill = resolvedBillRecordForLot(lot);
   let bill = existingBill;
   if (!isReferenceOnlyBill(existingBill) && (!existingBill.id || canEditGeneratedBill())) {
     const saved = saveBillFromForm(false);
@@ -26927,7 +26927,7 @@ function printPackingListFromDialog() {
   if (!form) return;
   const lot = findById("lots", form.lotId.value);
   if (!lot) return;
-  const existingBill = lot.bill || state.bills?.find((item) => item.lotId === lot.id) || {};
+  const existingBill = resolvedBillRecordForLot(lot);
   let bill = existingBill;
   if (!isReferenceOnlyBill(existingBill) && (!existingBill.id || canEditGeneratedBill())) {
     const saved = saveBillFromForm(false);
@@ -26942,7 +26942,7 @@ function printBillTagsFromDialog(pageSize = "a4") {
   if (!form) return;
   const lot = findById("lots", form.lotId.value);
   if (!lot) return;
-  const existingBill = lot.bill || state.bills?.find((item) => item.lotId === lot.id) || {};
+  const existingBill = resolvedBillRecordForLot(lot);
   let bill = existingBill;
   if (!isReferenceOnlyBill(existingBill) && (!existingBill.id || canEditGeneratedBill())) {
     const saved = saveBillFromForm(false);
@@ -26955,7 +26955,7 @@ function printBillTagsFromDialog(pageSize = "a4") {
 function printBill(lotId, billOverride = null) {
   const lot = findById("lots", lotId);
   if (!lot) return;
-  const bill = billOverride || lot.bill || state.bills?.find((item) => item.lotId === lot.id);
+  const bill = resolvedBillRecordForLot(lot, billOverride);
   if (!bill?.id) {
     alert("Generate bill first, then print.");
     return;
@@ -26970,7 +26970,7 @@ function printBill(lotId, billOverride = null) {
 function printPackingList(lotId, billOverride = null) {
   const lot = findById("lots", lotId);
   if (!lot) return;
-  const bill = billOverride || lot.bill || state.bills?.find((item) => item.lotId === lot.id);
+  const bill = resolvedBillRecordForLot(lot, billOverride);
   if (!bill?.id) {
     alert("Generate bill first, then print packing list.");
     return;
@@ -26982,16 +26982,41 @@ function printPackingList(lotId, billOverride = null) {
   startPackingListPrint(packingListPrintHtml(lot, bill));
 }
 
+function resolvedBillRecordForLot(lot = {}, billOverride = null) {
+  const embeddedBill = lot.bill || null;
+  const indexedBill = billForLotRecord(lot);
+  const savedBill = (indexedBill && indexedBill !== embeddedBill ? indexedBill : null)
+    || (state.bills || []).find((item) => item.id && (
+      item.id === billOverride?.id || item.id === embeddedBill?.id
+    ))
+    || null;
+  const mergedBill = {
+    ...(embeddedBill || {}),
+    ...(savedBill || {}),
+    ...(billOverride || {}),
+  };
+  const overrideItems = Array.isArray(billOverride?.items) && billOverride.items.length
+    ? billOverride.items
+    : null;
+  const savedItems = Array.isArray(savedBill?.items) ? savedBill.items : [];
+  const embeddedItems = Array.isArray(embeddedBill?.items) ? embeddedBill.items : [];
+  const richestSavedItems = savedItems.length >= embeddedItems.length ? savedItems : embeddedItems;
+  if (overrideItems || richestSavedItems.length) {
+    mergedBill.items = overrideItems || richestSavedItems;
+  }
+  return mergedBill;
+}
+
 function printBillTags(lotId, billOverride = null, pageSize = "a4") {
   const lot = findById("lots", lotId);
   if (!lot) return;
-  const bill = billOverride || lot.bill || state.bills?.find((item) => item.lotId === lot.id);
+  const bill = resolvedBillRecordForLot(lot, billOverride);
   if (!bill?.id) {
     alert("Generate bill first, then print tags.");
     return;
   }
-  if (!billHasPrintableTagItems(bill)) {
-    alert("No saved Bill item is available for tag printing. Discarded and QC failed items are excluded.");
+  if (!billHasPrintableTagItems(lot, bill)) {
+    alert("No saved or linked Bill item is available for tag printing. Discarded and QC failed items are excluded.");
     return;
   }
   const normalizedPageSize = pageSize === "a6" ? "a6" : "a4";
@@ -27026,10 +27051,9 @@ function multiBillTagEntryKey(lot = {}, item = {}, fallbackIndex = 0) {
 function refreshGeneratedBillTagEntries() {
   multiBillTagEntriesCache = withRenderCache(() => {
     const entries = [];
-    const billsByLotId = new Map((state.bills || []).map((bill) => [bill.lotId, bill]));
     (state.lots || []).forEach((lot) => {
-      const bill = lot.bill || billsByLotId.get(lot.id);
-      if (!bill?.id || !billHasPrintableTagItems(bill)) return;
+      const bill = resolvedBillRecordForLot(lot);
+      if (!bill?.id || !billHasPrintableTagItems(lot, bill)) return;
       billTagPrintItems(lot, bill).forEach((item, index) => {
         const key = multiBillTagEntryKey(lot, item, index);
         entries.push({
@@ -27832,9 +27856,39 @@ function packingListPrintHtml(lot, bill) {
 }
 
 function billTagPrintItems(lot = {}, bill = {}) {
-  return billTagPrintableSavedItems(bill).map((item, index) => {
+  const savedItems = billTagPrintableSavedItems(bill);
+  if (Array.isArray(bill.items) && bill.items.length) return savedItems.map((item, index) => {
     const order = item.order || findById("orders", item.orderId) || {};
     return billTagPrintItem(item, order, lot, bill, index);
+  });
+  const linkedOrders = billableOrdersForLot(lot, bill).filter((order) => {
+    if (isDiscardedItem(order)) return false;
+    const qcStatus = String(order.qcStatus || "").trim().toUpperCase();
+    return !qcStatus.includes("FAIL") && !qcStatus.includes("REJECT");
+  });
+  return linkedOrders.map((order, index) => {
+    const singleItemBillWeight = linkedOrders.length === 1
+      ? bill.grossWeight ?? lot.finishedWeight ?? lot.finishedGrossWeight ?? 0
+      : 0;
+    const finalGw = order.finalGw ?? order.finishedGrossWeight ?? order.finalWeight ?? singleItemBillWeight;
+    const nonGold = billItemNonGoldBreakup({}, order);
+    const reducedWeight = Number(weight3(nonGold.total));
+    const legacyItem = {
+      orderId: order.id,
+      productionNo: order.productionNo || order.number || "",
+      designNo: order.designNo || designLabel(order.designId) || "",
+      category: order.category || "Uncategorised",
+      finalGw: billNumber(finalGw),
+      blackBeadsWeight: nonGold.blackBeadsWeight,
+      motiWeight: nonGold.motiWeight,
+      mopWeight: nonGold.mopWeight,
+      stoneWeight: nonGold.stoneWeight,
+      springWeight: nonGold.springWeight,
+      otherNonGoldWeight: nonGold.otherNonGoldWeight,
+      reducedWeight,
+      netWeight: Number(weight3(Math.max(billNumber(finalGw) - reducedWeight, 0))),
+    };
+    return billTagPrintItem(legacyItem, order, lot, bill, index);
   });
 }
 
@@ -27921,8 +27975,8 @@ function billTagPrintableSavedItems(bill = {}) {
   });
 }
 
-function billHasPrintableTagItems(bill = {}) {
-  return billTagPrintableSavedItems(bill).length > 0;
+function billHasPrintableTagItems(lot = {}, bill = {}) {
+  return billTagPrintItems(lot, bill).length > 0;
 }
 
 function billHasFinalQcOkItems(bill = {}) {
