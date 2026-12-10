@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v797";
+const APP_VERSION = "v798";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -38470,7 +38470,7 @@ function requireOwnerPermission(action) {
 function requireOwnerPasswordAlways(action) {
   const password = prompt(`Enter Owner password to ${action}:`);
   if (password === userPassword("owner")) return true;
-  alert("Wrong Owner password. Stone data was not changed.");
+  alert("Wrong Owner password. No changes were saved.");
   return false;
 }
 
@@ -40474,6 +40474,7 @@ function customerOrderDepartmentJobHtml(job = {}) {
       <div class="customer-order-department-job-actions">
         <button type="button" onclick="openJobOrder('${escapeHtml(job.jobNumber)}', 'active')">Open Job Card</button>
         <button class="ghost-button" type="button" onclick="editJobOrder('${escapeHtml(job.jobNumber)}', 'active')">Edit</button>
+        <button class="danger-button" type="button" onclick="completeCustomerJobOrderDirectly('${escapeHtml(job.jobNumber)}')">Complete Job Card</button>
       </div>
     </article>`;
 }
@@ -41297,6 +41298,9 @@ function orderTableRow(job, options = {}) {
     options.customerOrder ? "customer-order-job-card-row" : "",
     options.customerDueClass ? `customer-order-due-${options.customerDueClass}` : "",
   ].filter(Boolean).join(" ");
+  const directCompleteButton = options.customerOrder
+    ? `<button class="danger-button" type="button" onclick="completeCustomerJobOrderDirectly('${escapeHtml(job.jobNumber)}')">Complete</button>`
+    : "";
   return `
     <tr class="${rowClasses}" data-job-family-root="${escapeHtml(options.familyRoot || "")}">
       <td>${customerOrderDisplayHtml(job.customer)}</td>
@@ -41313,7 +41317,7 @@ function orderTableRow(job, options = {}) {
         </div>
         ${completedBillSummary}
       </td>
-      <td><div class="row-actions"><button onclick="openJobOrder('${job.jobNumber}', '${job.bucket || "all"}')">Open</button><button class="ghost-button" onclick="editJobOrder('${job.jobNumber}', '${job.bucket || "all"}')">Edit</button><button class="delete-btn" onclick="removeJobOrder('${job.jobNumber}')">Delete</button></div></td>
+      <td><div class="row-actions"><button onclick="openJobOrder('${job.jobNumber}', '${job.bucket || "all"}')">Open</button><button class="ghost-button" onclick="editJobOrder('${job.jobNumber}', '${job.bucket || "all"}')">Edit</button>${directCompleteButton}<button class="delete-btn" onclick="removeJobOrder('${job.jobNumber}')">Delete</button></div></td>
     </tr>
   `;
 }
@@ -41461,6 +41465,96 @@ function removeJobOrder(jobNumber) {
   forgetRecentJobOrderBackups([], jobNumber);
   state.orders = state.orders.filter((order) => (order.jobNumber || order.productionNo || order.number) !== jobNumber);
   saveDeletionAndRefresh();
+}
+
+async function completeCustomerJobOrderDirectly(jobNumber) {
+  const normalizedJobNumber = String(jobNumber || "").trim();
+  const activeOrders = (state.orders || []).filter((order) =>
+    String(order.jobNumber || order.productionNo || order.number || "").trim() === normalizedJobNumber
+    && !isCompletedOrder(order)
+    && order.status !== "Discarded"
+  );
+  if (!activeOrders.length) {
+    alert(`${normalizedJobNumber || "This Job Card"} has no active items to complete.`);
+    return;
+  }
+  if (!requireOwnerPasswordAlways(`complete ${normalizedJobNumber} directly`)) return;
+  if (!confirm(
+    `Complete ${normalizedJobNumber} directly?\n\n`
+    + `${activeOrders.length} active item(s) will move to Completed Job Orders. `
+    + "No Bill, Factory Out, or stock movement will be created by this action."
+  )) return;
+
+  const rollback = {
+    orders: structuredClone(state.orders || []),
+    lots: structuredClone(state.lots || []),
+    ledger: structuredClone(state.ledger || []),
+  };
+  const completedAt = new Date().toISOString();
+  const completedBy = currentOperatorName();
+  const affectedLots = new Map();
+  activeOrders.forEach((order) => {
+    lotsForOrder(order).forEach((lot) => affectedLots.set(lot.id, lot));
+    order.status = "Completed";
+    order.completedDate = order.completedDate || today();
+    order.completedAt = completedAt;
+    order.completedBy = completedBy;
+    order.directCustomerCompletion = true;
+  });
+
+  const completedLots = [];
+  affectedLots.forEach((lot) => {
+    const linkedOrders = getLotOrders(lot);
+    const allLinkedItemsClosed = linkedOrders.length
+      && linkedOrders.every((order) => isCompletedOrder(order) || order.status === "Discarded");
+    if (!allLinkedItemsClosed || lot.status === "Completed") return;
+    lot.status = "Completed";
+    lot.completedDate = lot.completedDate || today();
+    lot.completedAt = completedAt;
+    lot.completedBy = completedBy;
+    lot.directCustomerCompletion = true;
+    completedLots.push(lot);
+  });
+
+  state.ledger = state.ledger || [];
+  state.ledger.unshift({
+    id: crypto.randomUUID(),
+    date: today(),
+    createdAt: completedAt,
+    type: "Customer Job Card Direct Completion",
+    purity: activeOrders.length === 1 ? (activeOrders[0].purity || "-") : "Mixed",
+    weight: 0,
+    jobNumber: normalizedJobNumber,
+    itemCount: activeOrders.length,
+    completedLotIds: completedLots.map((lot) => lot.id),
+    completedLotNumbers: completedLots.map((lot) => lot.number).filter(Boolean),
+    completedBy,
+    completedByUserId: currentUser?.id || "",
+    reference: `${normalizedJobNumber} directly completed with Owner password; ${activeOrders.length} active item(s) moved to Completed Job Orders; ${completedLots.length} fully closed production lot(s); no Bill, Factory Out, or stock movement created.`,
+  });
+
+  const savedLocally = saveState({
+    alertOnFailure: true,
+    context: `Direct completion of ${normalizedJobNumber}`,
+    changedStateKeys: ["orders", "lots", "ledger"],
+  });
+  if (!savedLocally) {
+    state.orders = rollback.orders;
+    state.lots = rollback.lots;
+    state.ledger = rollback.ledger;
+    return;
+  }
+
+  backupRecentJobOrders(activeOrders);
+  render();
+  switchOrderPage("customer");
+  const savedToCloud = await saveJobOrderToCloudNow();
+  alert(
+    `${normalizedJobNumber} completed. ${activeOrders.length} item(s) moved to Completed Job Orders.\n\n`
+    + (savedToCloud
+      ? "Saved on this laptop and confirmed in Supabase cloud."
+      : "Saved safely on this laptop; cloud sync will retry automatically.")
+  );
 }
 
 function handleDesignSelectionChange(event) {
