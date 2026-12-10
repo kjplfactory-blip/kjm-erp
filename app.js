@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v796";
+const APP_VERSION = "v797";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -594,6 +594,7 @@ const motiLibraryPageSize = 100;
 let activeJobOrderPage = 1;
 let completedJobOrderPage = 1;
 let customerJobOrderPage = 1;
+let customerJobOrderViewMode = "all";
 const jobOrderPageSize = 75;
 let transferHistoryRenderLimit = 200;
 let selectedStoneChartFiles = [];
@@ -946,6 +947,13 @@ document.getElementById("customer-job-order-search")?.addEventListener("input", 
   customerJobOrderPage = 1;
   renderOrders();
 }));
+document.querySelectorAll("[data-customer-order-view]").forEach((button) => {
+  button.addEventListener("click", () => {
+    customerJobOrderViewMode = button.dataset.customerOrderView === "department" ? "department" : "all";
+    customerJobOrderPage = 1;
+    renderOrders();
+  });
+});
 document.getElementById("job-order-pagination")?.addEventListener("click", (event) => {
   const button = event.target.closest?.("[data-job-order-page]");
   if (!button) return;
@@ -13975,11 +13983,27 @@ function findJobCardByExactSearch(value) {
 }
 
 function findOrderByBarcode(value) {
+  const publicItemId = publicItemOrderIdFromValue(value);
+  if (publicItemId) {
+    const publicOrder = (state.orders || []).find((item) => item.id === publicItemId);
+    if (publicOrder) return publicOrder;
+  }
   const query = normalizeBarcodeText(value);
   const candidates = barcodeSearchCandidates(query);
   return (state.orders || []).find((item) =>
     barcodeMatchesAny(query, candidates, [item.barcode, item.productionNo, item.number, item.jobNumber])
   );
+}
+
+function publicItemOrderIdFromValue(value = "") {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  try {
+    const url = new URL(text, location.href);
+    return String(url.searchParams.get("item") || "").trim();
+  } catch (error) {
+    return "";
+  }
 }
 
 function findOfficeEntryByBarcode(value) {
@@ -14159,6 +14183,20 @@ function itemQrLookupValue(value = "") {
   return `KJM ERP | PR:${code}`;
 }
 
+function publicItemQrUrl(order = {}) {
+  if (!order?.id) return "";
+  const isLiveWebApp = /^https?:$/i.test(location.protocol)
+    && !/^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
+  const url = isLiveWebApp
+    ? new URL(location.href)
+    : new URL("https://kjplfactory-blip.github.io/kjm-erp/");
+  url.hash = "";
+  url.search = "";
+  if (/\/index\.html$/i.test(url.pathname)) url.pathname = url.pathname.replace(/index\.html$/i, "");
+  url.searchParams.set("item", order.id);
+  return url.href;
+}
+
 function qrCodeHtml(value, options = {}) {
   const code = barcodeSafeText(options.labelText || value, 80);
   if (!code) return "";
@@ -14313,8 +14351,11 @@ async function openPrintWhenReady(printArea, beforePrint = null) {
 }
 
 function openItemFromQrLink() {
-  if (!currentUser || !/^https?:$/i.test(location.protocol)) return false;
+  if (!/^https?:$/i.test(location.protocol)) return false;
   const url = new URL(location.href);
+  const publicItemId = String(url.searchParams.get("item") || "").trim();
+  if (publicItemId) return openPublicItemView(publicItemId);
+  if (!currentUser) return false;
   const value = url.searchParams.get("pr") || url.searchParams.get("barcode") || "";
   if (!value) return false;
   const hasLocalMatch = Boolean(findOrderByBarcode(value) || findOfficeEntryByBarcode(value));
@@ -14332,6 +14373,120 @@ function openItemFromQrLink() {
   history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   setTimeout(() => openScannedBarcode(value), 0);
   return true;
+}
+
+function openPublicItemView(orderId = "") {
+  const safeOrderId = String(orderId || "").trim();
+  if (!safeOrderId) return false;
+  document.body.classList.add("public-item-mode");
+  let overlay = document.getElementById("public-item-view");
+  if (!overlay) {
+    overlay = document.createElement("main");
+    overlay.id = "public-item-view";
+    overlay.className = "public-item-view";
+    overlay.setAttribute("aria-live", "polite");
+    document.body.appendChild(overlay);
+  }
+  const order = (state.orders || []).find((item) => item.id === safeOrderId);
+  if (order) {
+    overlay.innerHTML = publicItemViewHtml(order, !supabaseInitialReadComplete);
+  } else if (!supabaseInitialReadComplete) {
+    overlay.innerHTML = publicItemLoadingHtml();
+  } else {
+    overlay.innerHTML = publicItemNotFoundHtml();
+  }
+  if (!supabaseInitialReadComplete && pendingQrLookupAttempts < 90) {
+    pendingQrLookupAttempts += 1;
+    window.clearTimeout(pendingQrLookupTimer);
+    pendingQrLookupTimer = window.setTimeout(() => openPublicItemView(safeOrderId), 500);
+  } else {
+    window.clearTimeout(pendingQrLookupTimer);
+    pendingQrLookupTimer = null;
+    pendingQrLookupAttempts = 0;
+  }
+  return true;
+}
+
+function publicItemViewShell(content = "") {
+  return `
+    <div class="public-item-page">
+      <header class="public-item-brand">
+        <img src="assets/vella-logo-original-v626.jpeg" alt="Vella by Khushali Jewells">
+        <div>
+          <small>Verified Product Record</small>
+          <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
+          <span>Read-only item details</span>
+        </div>
+      </header>
+      ${content}
+      <footer>
+        <span>This page contains product information only. ERP login and editing are not available here.</span>
+        <button type="button" onclick="location.reload()">Refresh Details</button>
+      </footer>
+    </div>`;
+}
+
+function publicItemLoadingHtml() {
+  return publicItemViewShell(`
+    <section class="public-item-message">
+      <span class="public-item-spinner" aria-hidden="true"></span>
+      <h1>Loading Product Details</h1>
+      <p>Connecting to the live Khushali Jewells record.</p>
+    </section>`);
+}
+
+function publicItemNotFoundHtml() {
+  return publicItemViewShell(`
+    <section class="public-item-message public-item-error">
+      <h1>Product Record Not Found</h1>
+      <p>The QR may be old, incomplete, or the product is not available in the live record.</p>
+    </section>`);
+}
+
+function publicItemViewHtml(order = {}, syncing = false) {
+  const details = itemBarcodeDetails(order);
+  const weights = [
+    ["Gross Weight", details.gw ? `${details.gw} g` : "Pending"],
+    ["Net Weight", details.netWeight ? `${details.netWeight} g` : "Pending"],
+    ["Stone", `${details.stoneWeight} g / ${details.stonePieces} pcs`],
+    ["Black Beads", `${details.blackBeadsWeight} g`],
+    ["Moti", `${details.motiWeight} g`],
+    ["MOP", `${details.mopWeight} g`],
+    ["Spring", `${details.springWeight} g`],
+    ["Other", `${details.otherNonGoldWeight} g`],
+  ];
+  const productFields = [
+    ["Customer", details.customer || "-"],
+    ["Design", details.design || "-"],
+    ["Category", details.category || "-"],
+    ["Job Card", details.jobNumber || "-"],
+    ["Lot", details.lot || "-"],
+    ["Purity", details.purity || "-"],
+    ["Colour", details.color || "-"],
+    ["Size", details.size || "-"],
+    ["Current Status", details.status || "-"],
+    ["Department", details.department || "-"],
+    ["Due Date", details.dueDate || "-"],
+    ["Fitting Accessories", details.fittingAccessories || "None"],
+  ];
+  return publicItemViewShell(`
+    <section class="public-item-hero">
+      <div>
+        <small>Production Number</small>
+        <h1>${escapeHtml(details.productionNo || "PR Item")}</h1>
+        <p>${escapeHtml(details.design || details.category || "Jewellery item")}</p>
+      </div>
+      <span class="public-item-live ${syncing ? "syncing" : ""}">${syncing ? "Checking live record" : "Live record"}</span>
+    </section>
+    <section class="public-item-weight-grid">
+      ${weights.map(([label, value]) => `<article><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></article>`).join("")}
+    </section>
+    <section class="public-item-details">
+      <h2>Product Details</h2>
+      <dl>
+        ${productFields.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}
+      </dl>
+    </section>`);
 }
 
 const code128Patterns = [
@@ -23242,6 +23397,8 @@ function itemBarcodeDetails(order = {}) {
 }
 
 function itemBarcodePayload(order = {}) {
+  const publicUrl = publicItemQrUrl(order);
+  if (publicUrl) return publicUrl;
   const details = itemBarcodeDetails(order);
   return [
     "KHUSHALI JEWELLS MANUFACTURING",
@@ -27613,29 +27770,14 @@ function setOfficeDialogItemsChecked(checked) {
 
 function billTagQrPayload(lot = {}, bill = {}, item = {}, order = {}) {
   const productionNo = item.productionNo || order.productionNo || order.number || "-";
-  const designName = item.itemName || jobItemDisplayName(order) || item.design || order.designNo || designLabel(order.designId) || "-";
   const customer = String(item.customer || order.customer || bill.customer || lot.customer || "-").trim() || "-";
-  const nonGold = billItemNonGoldBreakup(item, order);
-  const stoneBreakdown = billItemStoneWeightBreakdown({ ...item, stoneWeight: item.stoneWeight ?? nonGold.stoneWeight });
-  const stonePieces = billTagStonePieceCount({ ...item, order }, order);
-  const finalGw = Number(item.finalGw || 0);
-  const netWeight = item.netWeight !== undefined && item.netWeight !== null && item.netWeight !== ""
-    ? Number(item.netWeight || 0)
-    : Math.max(finalGw - Number(nonGold.total || 0), 0);
-  const fittingNames = jobItemFittingAccessoryNames(order).join(" / ");
-  return [
-    "KHUSHALI JEWELLS MANUFACTURING",
-    `PR: ${productionNo}`,
-    `DESIGN: ${designName} | CATEGORY: ${item.category || order.category || "-"}`,
-    `JOB: ${lot.orderNumber || order.jobNumber || lot.number || "-"} | BILL: ${bill.billNo || "-"}`,
-    `CUSTOMER: ${customer}`,
-    `PURITY: ${item.purity || order.purity || "-"} | COLOUR: ${item.color || order.color || "-"}${billItemSizeText(item, order) ? ` | SIZE: ${billItemSizeText(item, order)}` : ""}`,
-    `GW: ${weight3(finalGw)} g | NET WT: ${weight3(netWeight)} g`,
-    `STONE: ${weight3(stoneBreakdown.totalStoneWeight)} g / ${stonePieces} pcs | SW: ${weight3(stoneBreakdown.swStoneWeight)} g | CLR: ${weight3(stoneBreakdown.colourStoneWeight)} g`,
-    `BB: ${weight3(nonGold.blackBeadsWeight)} g | MOTI: ${weight3(nonGold.motiWeight)} g | MOP: ${weight3(nonGold.mopWeight)} g`,
-    `SPRING: ${weight3(nonGold.springWeight)} g | OTHER: ${weight3(nonGold.otherNonGoldWeight)} g`,
-    fittingNames ? `FITTING: ${fittingNames}` : "",
-  ].filter(Boolean).map((line) => String(line).replace(/[\r\n]+/g, " ").trim()).join("\n").slice(0, 1800);
+  const linkedOrder = order?.id
+    ? order
+    : findById("orders", item.orderId)
+      || (state.orders || []).find((entry) => (entry.productionNo || entry.number) === productionNo);
+  const publicUrl = publicItemQrUrl(linkedOrder);
+  if (publicUrl) return publicUrl;
+  return `PR:${productionNo}|CUSTOMER:${customer}`.slice(0, 180);
 }
 
 function hallmarkedTagPrintHtml(entries = []) {
@@ -40225,13 +40367,115 @@ function renderOrdersCached() {
   document.getElementById("orders-table").innerHTML = activeRows || tableEmpty(3, activeQuery ? "No Job Order matches this search." : "No active job orders recorded.");
   document.getElementById("completed-orders-table").innerHTML = completedRows || tableEmpty(3, completedQuery ? "No Job Order matches this search." : "No completed job orders recorded.");
   document.getElementById("customer-orders-table").innerHTML = customerRows || tableEmpty(3, customerQuery ? "No Customer Order Job Card matches this search." : "No pending customer Job Cards recorded.");
+  renderCustomerOrderDepartmentView(customerQuery);
   renderJobOrderSearchSummary("job-order-search-summary", activeJobs, activeQuery, "active");
   renderJobOrderSearchSummary("completed-job-order-search-summary", completedJobs, completedQuery, "completed");
   renderCustomerJobOrderSummary(customerJobs, customerQuery);
   renderJobOrderPagination("job-order-pagination", activeJobOrderPage, activePageCount, activeJobs.length, "job-order-page", Boolean(activeQuery));
   renderJobOrderPagination("completed-job-order-pagination", completedJobOrderPage, completedPageCount, completedJobs.length, "completed-job-order-page", Boolean(completedQuery));
-  renderJobOrderPagination("customer-job-order-pagination", customerJobOrderPage, customerPageCount, customerJobs.length, "customer-job-order-page", Boolean(customerQuery));
+  renderJobOrderPagination("customer-job-order-pagination", customerJobOrderPage, customerPageCount, customerJobs.length, "customer-job-order-page", Boolean(customerQuery) || customerJobOrderViewMode === "department");
   renderRepairJobOrders();
+}
+
+function renderCustomerOrderDepartmentView(query = "") {
+  const allView = document.getElementById("customer-orders-all-view");
+  const departmentView = document.getElementById("customer-orders-department-view");
+  const showDepartments = customerJobOrderViewMode === "department";
+  allView?.classList.toggle("hidden", showDepartments);
+  departmentView?.classList.toggle("hidden", !showDepartments);
+  document.querySelectorAll("[data-customer-order-view]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.customerOrderView === customerJobOrderViewMode);
+  });
+  if (!departmentView || !showDepartments) return;
+  const groups = customerOrderDepartmentGroups(query);
+  departmentView.innerHTML = groups.length
+    ? groups.map(customerOrderDepartmentGroupHtml).join("")
+    : `<div class="customer-order-department-empty">${escapeHtml(query ? "No department has a Customer Job Card matching this search." : "No pending Customer Job Card is currently held by a department.")}</div>`;
+}
+
+function customerOrderDepartmentGroups(query = "") {
+  const jobs = customerOrderJobCards(query);
+  const allItemsByJob = new Map(jobs.map((job) => [job.jobNumber, job.orders || []]));
+  const departments = new Map();
+  jobs.forEach((job) => {
+    (job.orders || []).forEach((order) => {
+      const department = orderCurrentStage(order) || "Pending";
+      if (!departments.has(department)) departments.set(department, new Map());
+      const jobsInDepartment = departments.get(department);
+      if (!jobsInDepartment.has(job.jobNumber)) jobsInDepartment.set(job.jobNumber, []);
+      jobsInDepartment.get(job.jobNumber).push(order);
+    });
+  });
+  return [...departments.entries()].map(([department, jobsInDepartment]) => {
+    const departmentJobs = [...jobsInDepartment.entries()].map(([jobNumber, orders]) => {
+      const first = orders[0] || {};
+      const allJobItems = allItemsByJob.get(jobNumber) || orders;
+      return {
+        jobNumber,
+        orders,
+        allJobItemCount: allJobItems.length,
+        customer: first.customer || "-",
+        categories: [...new Set(orders.map((order) => order.category || "-"))].join(", "),
+        dueDate: first.dueDate || "",
+        urgent: orders.some((order) => order.urgent),
+        status: [...new Set(orders.map((order) => order.status || "Pending"))].join(" / "),
+        currentStage: department,
+        bucket: "active",
+      };
+    }).sort(compareCustomerOrderDueDate);
+    return {
+      department,
+      jobs: departmentJobs,
+      itemCount: departmentJobs.reduce((total, job) => total + job.orders.length, 0),
+    };
+  }).sort((left, right) => {
+    if (left.department === "Pending") return -1;
+    if (right.department === "Pending") return 1;
+    return left.department.localeCompare(right.department, undefined, { numeric: true, sensitivity: "base" });
+  });
+}
+
+function customerOrderDepartmentGroupHtml(group = {}) {
+  return `
+    <section class="customer-order-department-group">
+      <header>
+        <div>
+          <small>Current Department</small>
+          <h3>${escapeHtml(group.department || "Pending")}</h3>
+        </div>
+        <div class="customer-order-department-counts">
+          <span><b>${group.jobs?.length || 0}</b> Job Card${group.jobs?.length === 1 ? "" : "s"}</span>
+          <span><b>${group.itemCount || 0}</b> Item${group.itemCount === 1 ? "" : "s"}</span>
+        </div>
+      </header>
+      <div class="customer-order-department-jobs">
+        ${(group.jobs || []).map(customerOrderDepartmentJobHtml).join("")}
+      </div>
+    </section>`;
+}
+
+function customerOrderDepartmentJobHtml(job = {}) {
+  const dueClass = customerOrderDueClass(job.dueDate);
+  const isSplitAcrossDepartments = Number(job.allJobItemCount || 0) > Number(job.orders?.length || 0);
+  const productionNumbers = (job.orders || []).map((order) => order.productionNo || order.number).filter(Boolean);
+  return `
+    <article class="customer-order-department-job customer-order-due-${escapeHtml(dueClass)}">
+      <div class="customer-order-department-job-main">
+        <div class="customer-order-department-job-title">
+          <strong>${escapeHtml(job.jobNumber || "Job Card")}</strong>
+          ${job.urgent ? '<span class="job-badge urgent">Urgent</span>' : ""}
+          ${isSplitAcrossDepartments ? '<span class="job-badge split-location">Split Across Departments</span>' : ""}
+          ${customerOrderDeliveryBadgeHtml(job.dueDate)}
+        </div>
+        <div class="customer-order-department-customer">${customerOrderDisplayHtml(job.customer)}</div>
+        <p>${escapeHtml(`${job.orders?.length || 0} of ${job.allJobItemCount || job.orders?.length || 0} item(s) here / ${job.categories || "-"}`)}</p>
+        <small>${escapeHtml(productionNumbers.slice(0, 8).join(" / ") || "No PR number")}${productionNumbers.length > 8 ? ` / +${productionNumbers.length - 8} more` : ""}</small>
+      </div>
+      <div class="customer-order-department-job-actions">
+        <button type="button" onclick="openJobOrder('${escapeHtml(job.jobNumber)}', 'active')">Open Job Card</button>
+        <button class="ghost-button" type="button" onclick="editJobOrder('${escapeHtml(job.jobNumber)}', 'active')">Edit</button>
+      </div>
+    </article>`;
 }
 
 function customerOrderJobCards(query = "") {

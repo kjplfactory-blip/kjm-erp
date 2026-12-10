@@ -7,7 +7,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>KHUSHALI JEWELLS MANUFACTURING</title>
-  <link rel="stylesheet" href="styles.css?v=796">
+  <link rel="stylesheet" href="styles.css?v=797">
   <link rel="stylesheet" href="pr-audit-log-v778.css?v=788">
   <link rel="stylesheet" href="department-holdings-v615.css?v=629">
   <link rel="stylesheet" href="setting-master-tiles-v617.css?v=671">
@@ -21,7 +21,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v796</small>
+        <small class="app-version-badge">App v797</small>
           </div>
         </div>
         <label>User
@@ -139,7 +139,7 @@
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-          <span class="app-version-badge">App v796</span>
+          <span class="app-version-badge">App v797</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -710,12 +710,17 @@
               <span class="orange">2 to 3 days</span>
               <span class="red">1 day, due today or overdue</span>
             </div>
-            <div class="table-wrap">
+            <div class="customer-order-view-switch" role="group" aria-label="Customer order arrangement">
+              <button class="active" type="button" data-customer-order-view="all">All Orders</button>
+              <button type="button" data-customer-order-view="department">Department-Wise</button>
+            </div>
+            <div id="customer-orders-all-view" class="table-wrap">
               <table class="customer-order-job-card-table">
                 <thead><tr><th>Customer Name</th><th>Job Card And Delivery Status</th><th></th></tr></thead>
                 <tbody id="customer-orders-table"></tbody>
               </table>
             </div>
+            <div id="customer-orders-department-view" class="customer-order-department-board hidden"></div>
             <div id="customer-job-order-pagination" class="pagination-controls hidden"></div>
           </section>
         </div>
@@ -4382,7 +4387,7 @@
     <script src="supabase-config.js?v=34"></script>
     <script src="stone-library-data.js?v=33"></script>
     <!-- OCR and camera-scanner libraries are loaded only when those tools are opened. -->
-  <script src="qrcode.min.js?v=1.0.0-796"></script>
+  <script src="qrcode.min.js?v=1.0.0-797"></script>
   <script src="fitting-accessory-quantity-v620.js?v=620"></script>
   <script src="fine-integrity-v695.js?v=697"></script>
   <script src="central-non-gold-shelf-v688.js?v=697"></script>
@@ -4390,7 +4395,7 @@
   <script src="non-gold-issue-v705.js?v=713"></script>
   <script src="ledger-reconciliation-v687.js?v=687"></script>
     <script src="job-card-lot-merge-v716.js?v=716"></script>
-  <script src="app.js?v=796"></script>
+  <script src="app.js?v=797"></script>
   <script src="office-reference-bills-v715.js?v=766"></script>
   <script src="sequential-numbering-v714.js?v=745"></script>
   <script src="setting-split-v611.js?v=611"></script>
@@ -4404,6 +4409,6 @@
   <script src="setting-received-manual-lots-v619.js?v=619"></script>
   <script src="diamond-billing-v753.js?v=766"></script>
   <script src="pr-audit-log-v778.js?v=788"></script>
-  <script src="owner-daily-customer-report-v796.js?v=796"></script>
+  <script src="owner-daily-customer-report-v796.js?v=797"></script>
 </body>
 </html>
