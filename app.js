@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v799";
+const APP_VERSION = "v800";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -52891,8 +52891,20 @@ function handleBillAmountChange(event) {
     scheduleBillDraftSave({ immediate: event.type === "change" });
     return;
   }
+  if (["billItemBbNo", "billItemBbType"].includes(event?.target?.name)) {
+    updateBillBlackBeadWeight(event.target.closest("tr[data-order-id]"));
+  }
   updateBillAmount();
   scheduleBillDraftSave({ immediate: event?.type === "change" });
+}
+
+function updateBillBlackBeadWeight(row) {
+  if (!row || row.dataset.billBbSnapshotLocked === "true") return;
+  const bbNo = row.querySelector('[name="billItemBbNo"]')?.value || "";
+  const bbType = row.querySelector('[name="billItemBbType"]')?.value || "";
+  const bbWeightInput = row.querySelector('[name="billItemBbWeight"]');
+  row.dataset.billBbRateVersion = BILL_BB_RATE_VERSION;
+  if (bbWeightInput) bbWeightInput.value = billWeightInputValue(bbWeightFromType(bbNo, bbType));
 }
 
 function updateBillAmount(options = {}) {
