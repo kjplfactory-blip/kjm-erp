@@ -7,7 +7,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>KHUSHALI JEWELLS MANUFACTURING</title>
-  <link rel="stylesheet" href="styles.css?v=798">
+  <link rel="stylesheet" href="styles.css?v=799">
   <link rel="stylesheet" href="pr-audit-log-v778.css?v=788">
   <link rel="stylesheet" href="department-holdings-v615.css?v=629">
   <link rel="stylesheet" href="setting-master-tiles-v617.css?v=671">
@@ -21,7 +21,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v798</small>
+        <small class="app-version-badge">App v799</small>
           </div>
         </div>
         <label>User
@@ -96,7 +96,7 @@
         <button class="nav-item" data-view="design-trace">Design / PR Trace</button>
         <button class="nav-item" data-view="catalogue">Catalogue</button>
         <button class="nav-item" data-view="stone-library">Stone Library</button>
-        <button class="nav-item" data-view="moti-library">Moti Library</button>
+        <button class="nav-item" data-view="moti-library">Moti / BB Library</button>
         <button class="nav-item" data-view="orders">Job Orders</button>
         <button class="nav-item" data-view="melting">Melting</button>
         <button class="nav-item" data-view="production">Production</button>
@@ -139,7 +139,7 @@
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-          <span class="app-version-badge">App v798</span>
+          <span class="app-version-badge">App v799</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -484,51 +484,65 @@
       <section id="moti-library" class="view">
         <div class="tile-grid moti-tile-grid">
           <button class="action-tile" type="button" data-moti-page="add">
-            <strong>Add Moti</strong>
-            <span>Add or edit moti library details</span>
+            <strong>Add Moti / Black Beads</strong>
+            <span>Add or edit Moti and Black Beads details</span>
           </button>
           <button class="action-tile" type="button" data-moti-page="master">
-            <strong>Moti Master</strong>
-            <span>Search moti details</span>
+            <strong>Moti / BB Master</strong>
+            <span>Search Moti and Black Beads details</span>
           </button>
         </div>
         <div class="workbench moti-page" id="moti-page-add">
           <form id="moti-form" class="form-panel">
-            <h2 id="moti-form-title">Add Moti</h2>
+            <h2 id="moti-form-title">Add Moti / Black Beads</h2>
             <input type="hidden" name="motiId">
-            <label>Moti Type
+            <label>Material
+              <select name="materialType" required>
+                <option value="moti">Moti</option>
+                <option value="black-beads">Black Beads</option>
+              </select>
+            </label>
+            <label><span id="moti-type-label-text">Moti Type</span>
               <span class="select-add-row"><select name="motiType" required></select><button class="ghost-button" type="button" data-add-moti-option="motiType">Add</button></span>
             </label>
-            <label>Shape
+            <label id="moti-shape-field">Shape
               <span class="select-add-row"><select name="shape"></select><button class="ghost-button" type="button" data-add-moti-option="shape">Add</button></span>
             </label>
-            <label>Size
+            <label id="moti-size-field">Size
               <span class="select-add-row"><select name="size"></select><button class="ghost-button" type="button" data-add-moti-option="size">Add</button></span>
             </label>
             <label>Lookup Code <input name="code" placeholder="MOTIROUND4MM" readonly></label>
+            <label id="moti-weight-per-100-field" class="hidden">Actual 100 PCS Weight (g) <input name="weightPer100Pcs" type="number" min="0" step="0.00001" inputmode="decimal" placeholder="0.85500"></label>
             <label>Weight / Pc (g) <input name="weightPerPc" inputmode="decimal" placeholder="0.05000"></label>
             <label>Price / Pc <input name="pricePerPc" inputmode="decimal" placeholder="Optional"></label>
             <label>Remarks <input name="remarks" placeholder="Optional note"></label>
-            <button id="moti-submit" type="submit">Save Moti</button>
+            <button id="moti-submit" type="submit">Save Material</button>
             <button id="cancel-moti-edit" class="ghost-button hidden" type="button">Cancel Edit</button>
           </form>
         </div>
         <div class="moti-page" id="moti-page-master">
           <section class="panel table-panel">
             <div class="panel-heading">
-              <h2>Moti Master</h2>
-              <input id="moti-search" class="search" placeholder="Search type, shape, size, code">
+              <h2>Moti / Black Beads Master</h2>
+              <input id="moti-search" class="search" placeholder="Search material, type, shape, size, code or weight">
             </div>
             <div class="moti-lookup-bar">
+              <label>Material
+                <select id="moti-lookup-material">
+                  <option value="">All Materials</option>
+                  <option value="moti">Moti</option>
+                  <option value="black-beads">Black Beads</option>
+                </select>
+              </label>
               <label>Type <select id="moti-lookup-type"></select></label>
               <label>Shape <select id="moti-lookup-shape"></select></label>
               <label>Size <select id="moti-lookup-size"></select></label>
             </div>
-            <div id="moti-lookup-result" class="moti-lookup-result empty">Select type, shape or size to show moti details.</div>
+            <div id="moti-lookup-result" class="moti-lookup-result empty">Select material, type, shape or size to show details.</div>
             <p id="moti-library-summary" class="dialog-note"></p>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Type</th><th>Shape</th><th>Size</th><th>Code</th><th>Weight/Pc (g)</th><th>Price/Pc</th><th>Remarks</th><th></th></tr></thead>
+                <thead><tr><th>Material</th><th>Type</th><th>Shape</th><th>Size</th><th>Code</th><th>100 PCS Weight (g)</th><th>Weight/Pc (g)</th><th>Price/Pc</th><th>Remarks</th><th></th></tr></thead>
                 <tbody id="moti-table"></tbody>
               </table>
             </div>
@@ -4387,7 +4401,7 @@
     <script src="supabase-config.js?v=34"></script>
     <script src="stone-library-data.js?v=33"></script>
     <!-- OCR and camera-scanner libraries are loaded only when those tools are opened. -->
-  <script src="qrcode.min.js?v=1.0.0-798"></script>
+  <script src="qrcode.min.js?v=1.0.0-799"></script>
   <script src="fitting-accessory-quantity-v620.js?v=620"></script>
   <script src="fine-integrity-v695.js?v=697"></script>
   <script src="central-non-gold-shelf-v688.js?v=697"></script>
@@ -4395,7 +4409,7 @@
   <script src="non-gold-issue-v705.js?v=713"></script>
   <script src="ledger-reconciliation-v687.js?v=687"></script>
     <script src="job-card-lot-merge-v716.js?v=716"></script>
-  <script src="app.js?v=798"></script>
+  <script src="app.js?v=799"></script>
   <script src="office-reference-bills-v715.js?v=766"></script>
   <script src="sequential-numbering-v714.js?v=745"></script>
   <script src="setting-split-v611.js?v=611"></script>
@@ -4409,6 +4423,6 @@
   <script src="setting-received-manual-lots-v619.js?v=619"></script>
   <script src="diamond-billing-v753.js?v=766"></script>
   <script src="pr-audit-log-v778.js?v=788"></script>
-  <script src="owner-daily-customer-report-v796.js?v=798"></script>
+  <script src="owner-daily-customer-report-v796.js?v=799"></script>
 </body>
 </html>

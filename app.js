@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v798";
+const APP_VERSION = "v799";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
@@ -546,7 +546,7 @@ const demoState = {
   metalSafeMovements: [],
   metalSafeSeededFromLedger: true,
   stoneOptions: { stoneType: [], shape: [], size: [] },
-  motiOptions: { motiType: [], shape: [], size: [] },
+  motiOptions: { motiType: [], bbType: [], shape: [], size: [] },
   stoneLibrarySeeded: false,
   orders: [],
   lots: [],
@@ -623,7 +623,7 @@ const pageInfo = {
   "design-trace": ["Design / PR Trace", "Search any PR or design and review every matching production item, weight, fitting and current location."],
   catalogue: ["Catalogue", "Upload catalogue images category wise, then separately select designs for client order summary."],
   "stone-library": ["Stone Library", "Master list of stone type, size, weight per pc, and price per pc."],
-  "moti-library": ["Moti Library", "Master list of moti type, shape, size, weight per pc, and price per pc."],
+  "moti-library": ["Moti / Black Beads Library", "Master list of Moti details and Black Beads types with actual 100-piece and per-piece weights."],
   orders: ["Job Orders", "Create and monitor customer jewellery manufacturing orders."],
   production: ["Production", "Issue gold to departments and complete finished lots."],
   billing: ["Bill", "Create bills for completed job cards."],
@@ -1655,19 +1655,31 @@ document.getElementById("stone-search").addEventListener("input", () => {
 
 document.getElementById("moti-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (!requirePageEditPermission("moti-library", "add or edit moti master")) return;
+  if (!requirePageEditPermission("moti-library", "add or edit Moti / Black Beads master")) return;
   const data = getFormData(event.target);
+  const materialType = normalizeMotiMaterialType(data.materialType);
   const existing = data.motiId
     ? findById("motis", data.motiId)
-    : findMotiByLibraryFields(data.motiType, data.shape, data.size);
+    : materialType === "black-beads"
+      ? findBlackBeadByType(data.motiType)
+      : findMotiByLibraryFields(data.motiType, data.shape, data.size);
+  const weightPer100Pcs = materialType === "black-beads" ? Number(data.weightPer100Pcs || 0) : 0;
+  if (materialType === "black-beads" && weightPer100Pcs <= 0) {
+    alert("Enter the actual weight of 100 Black Beads.");
+    event.target.weightPer100Pcs.focus();
+    return;
+  }
   const moti = normalizeMoti({
     id: existing?.id || crypto.randomUUID(),
+    materialType,
     motiType: data.motiType,
-    shape: data.shape,
-    size: data.size,
-    weightPerPc: data.weightPerPc,
+    shape: materialType === "black-beads" ? "" : data.shape,
+    size: materialType === "black-beads" ? "" : data.size,
+    weightPer100Pcs,
+    weightPerPc: materialType === "black-beads" ? weightPer100Pcs / 100 : data.weightPerPc,
     pricePerPc: data.pricePerPc,
     remarks: data.remarks,
+    createdAt: existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   });
   if (existing) Object.assign(existing, moti);
@@ -1680,9 +1692,16 @@ document.getElementById("moti-form").addEventListener("submit", (event) => {
 document.getElementById("cancel-moti-edit").addEventListener("click", resetMotiForm);
 
 document.getElementById("moti-form").addEventListener("change", (event) => {
-  if (["motiType", "shape", "size"].includes(event.target.name)) {
+  if (["materialType", "motiType", "shape", "size"].includes(event.target.name)) {
     handleMotiFormChange(event.target.name);
   }
+});
+
+document.querySelector('#moti-form [name="weightPer100Pcs"]').addEventListener("input", (event) => {
+  const form = document.getElementById("moti-form");
+  if (normalizeMotiMaterialType(form.materialType.value) !== "black-beads") return;
+  const totalWeight = Math.max(Number(event.target.value || 0), 0);
+  form.weightPerPc.value = totalWeight > 0 ? formatStoneWeight(totalWeight / 100) : "";
 });
 
 document.querySelectorAll("[data-add-moti-option]").forEach((button) => {
@@ -1694,7 +1713,7 @@ document.getElementById("moti-search").addEventListener("input", () => {
   renderMotiLibrary();
 });
 
-["moti-lookup-type", "moti-lookup-shape", "moti-lookup-size"].forEach((id) => {
+["moti-lookup-material", "moti-lookup-type", "moti-lookup-shape", "moti-lookup-size"].forEach((id) => {
   document.getElementById(id).addEventListener("change", handleMotiLookupChange);
 });
 
@@ -4380,7 +4399,11 @@ function saveBillFromForm(closeDialog = false, options = {}) {
   const applyGwSaveAdjustment = !qcOnlyWorkflow && (!existingBill.id || options.applyGwSaveAdjustment === true);
   const rawItems = billItemRows(draft?.items || existingBill.items || []);
   const gwSaveAllowance = applyOneTimeBillGwSaveAllowance(rawItems, existingBill, applyGwSaveAdjustment);
-  const items = sortByProductionItemSequence(gwSaveAllowance.items);
+  const items = sortByProductionItemSequence(gwSaveAllowance.items).map((item) => ({
+    ...item,
+    bbRateSnapshotLocked: true,
+    bbRateSnapshotLockedAt: item.bbRateSnapshotLockedAt || existingBill.bbRateSnapshotLockedAt || new Date().toISOString(),
+  }));
   const totals = billTotals(items);
   const netWeight = totals.netWeight;
   const effectiveWastagePercent = netWeight > 0
@@ -4425,6 +4448,8 @@ function saveBillFromForm(closeDialog = false, options = {}) {
     updatedByAccount: currentLoginAccountName(),
     updatedByRole: currentUserConfig()?.role || "",
     bbRateVersion: existingBill.id ? (existingBill.bbRateVersion || "") : BILL_BB_RATE_VERSION,
+    bbRateSnapshotLocked: true,
+    bbRateSnapshotLockedAt: existingBill.bbRateSnapshotLockedAt || new Date().toISOString(),
     billStoneRuleVersion: existingBill.id
       ? (existingBill.billStoneRuleVersion || "")
       : BILL_STONE_RULE_VERSION,
@@ -35833,13 +35858,15 @@ function renderMotiLibrary() {
 function renderMotiLibraryList() {
   const query = String(document.getElementById("moti-search")?.value || "").trim().toLowerCase();
   const querySize = /[xX*]/.test(query) ? normalizeSizeText(query) : "";
+  const lookupMaterial = document.getElementById("moti-lookup-material")?.value || "";
   const lookupType = document.getElementById("moti-lookup-type")?.value || "";
   const lookupShape = document.getElementById("moti-lookup-shape")?.value || "";
   const lookupSize = document.getElementById("moti-lookup-size")?.value || "";
-  const hasSearch = Boolean(query || lookupType || lookupShape || lookupSize);
+  const hasSearch = Boolean(query || lookupMaterial || lookupType || lookupShape || lookupSize);
   const matches = state.motis.filter((moti) =>
-    (`${moti.motiType} ${moti.shape} ${moti.size} ${moti.code} ${moti.weightPerPc} ${moti.pricePerPc} ${moti.remarks}`.toLowerCase().includes(query)
+    (`${motiMaterialLabel(moti.materialType)} ${moti.motiType} ${moti.shape} ${moti.size} ${moti.code} ${moti.weightPer100Pcs} ${moti.weightPerPc} ${moti.pricePerPc} ${moti.remarks}`.toLowerCase().includes(query)
       || (querySize && normalizeSizeText(moti.size) === querySize))
+    && (!lookupMaterial || normalizeMotiMaterialType(moti.materialType) === lookupMaterial)
     && (!lookupType || normalizeSearchText(moti.motiType) === normalizeSearchText(lookupType))
     && (!lookupShape || normalizeSearchText(moti.shape) === normalizeSearchText(lookupShape))
     && (!lookupSize || normalizeSizeText(moti.size) === normalizeSizeText(lookupSize))
@@ -35855,22 +35882,24 @@ function renderMotiLibraryList() {
   if (!table || !tableWrap || !pagination || !summary) return;
   summary.textContent = hasSearch
     ? `${matches.length} match${matches.length === 1 ? "" : "es"} found. Showing ${visible.length ? start + 1 : 0}-${start + visible.length} of ${matches.length}.`
-    : "Select Type / Shape / Size or type in search to show moti details.";
+    : "Select Material / Type / Shape / Size or type in search to show Moti and Black Beads details.";
   tableWrap.classList.toggle("hidden", !hasSearch);
   table.innerHTML = visible.length
     ? visible.map((moti) => `
       <tr>
+        <td>${escapeHtml(motiMaterialLabel(moti.materialType))}</td>
         <td>${escapeHtml(moti.motiType || "-")}</td>
         <td>${escapeHtml(moti.shape || "-")}</td>
         <td>${escapeHtml(moti.size || "-")}</td>
         <td>${escapeHtml(moti.code || "-")}</td>
+        <td>${normalizeMotiMaterialType(moti.materialType) === "black-beads" ? escapeHtml(formatStoneWeight(moti.weightPer100Pcs) || "-") : "-"}</td>
         <td>${escapeHtml(formatStoneWeight(moti.weightPerPc) || "-")}</td>
         <td>${escapeHtml(moti.pricePerPc || "-")}</td>
         <td>${escapeHtml(moti.remarks || "-")}</td>
         <td><div class="row-actions"><button type="button" onclick="editMoti('${escapeHtml(moti.id)}')">Edit</button><button class="delete-btn" type="button" onclick="removeMoti('${escapeHtml(moti.id)}')">Delete</button></div></td>
       </tr>
     `).join("")
-    : hasSearch ? tableEmpty(8, "No moti found.") : "";
+    : hasSearch ? tableEmpty(10, "No Moti or Black Beads record found.") : "";
   pagination.classList.toggle("hidden", !hasSearch);
   pagination.innerHTML = hasSearch && matches.length
     ? `
@@ -35888,6 +35917,15 @@ function changeMotiPage(direction) {
 
 function handleMotiFormChange(changedField) {
   const form = document.getElementById("moti-form");
+  if (changedField === "materialType") {
+    form.motiType.value = "";
+    form.shape.value = "";
+    form.size.value = "";
+    form.weightPer100Pcs.value = "";
+    form.weightPerPc.value = "";
+    form.pricePerPc.value = "";
+    form.remarks.value = "";
+  }
   if (changedField === "motiType") {
     form.shape.value = "";
     form.size.value = "";
@@ -35900,29 +35938,39 @@ function handleMotiFormChange(changedField) {
 function renderMotiFormOptions() {
   const form = document.getElementById("moti-form");
   if (!form) return;
+  const materialType = normalizeMotiMaterialType(form.materialType.value);
+  const sourceRecords = state.motis.filter((moti) => normalizeMotiMaterialType(moti.materialType) === materialType);
   const selectedType = form.motiType.value;
   const selectedShape = form.shape.value;
   const selectedSize = form.size.value;
-  setSelectOptions(form.motiType, motiOptionValues("motiType", state.motis), "Select Type", selectedType);
+  setSelectOptions(form.motiType, motiOptionValues(materialType === "black-beads" ? "bbType" : "motiType", sourceRecords), materialType === "black-beads" ? "Select BB Type" : "Select Moti Type", selectedType);
+  updateMotiLibraryModeUi();
+  if (materialType === "black-beads") {
+    setSelectOptions(form.shape, [], "Not Applicable", "");
+    setSelectOptions(form.size, [], "Not Applicable", "");
+    return;
+  }
   const shapeSource = form.motiType.value
-    ? state.motis.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(form.motiType.value))
-    : state.motis;
+    ? sourceRecords.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(form.motiType.value))
+    : sourceRecords;
   setSelectOptions(form.shape, motiOptionValues("shape", shapeSource), "Select Shape", selectedShape);
   const sizeSource = shapeSource.filter((moti) => !form.shape.value || normalizeSearchText(moti.shape) === normalizeSearchText(form.shape.value));
   setSelectOptions(form.size, motiOptionValues("size", sizeSource), "Select Size", selectedSize);
 }
 
 function addMotiDropdownOption(field) {
-  if (!requirePageEditPermission("moti-library", "add moti dropdown options")) return;
-  const labels = { motiType: "Moti Type", shape: "Shape", size: "Size" };
-  const enteredValue = prompt(`Enter new ${labels[field] || "option"}`);
-  const cleanValue = motiOptionValue(field, enteredValue);
-  if (!cleanValue) return;
-  state.motiOptions[field] = state.motiOptions[field] || [];
-  if (!state.motiOptions[field].some((item) => normalizeSearchText(item) === normalizeSearchText(cleanValue))) {
-    state.motiOptions[field].push(cleanValue);
-  }
+  if (!requirePageEditPermission("moti-library", "add Moti / Black Beads dropdown options")) return;
   const form = document.getElementById("moti-form");
+  const materialType = normalizeMotiMaterialType(form.materialType.value);
+  const optionField = field === "motiType" && materialType === "black-beads" ? "bbType" : field;
+  const labels = { motiType: "Moti Type", bbType: "BB Type", shape: "Shape", size: "Size" };
+  const enteredValue = prompt(`Enter new ${labels[optionField] || "option"}`);
+  const cleanValue = motiOptionValue(optionField, enteredValue);
+  if (!cleanValue) return;
+  state.motiOptions[optionField] = state.motiOptions[optionField] || [];
+  if (!state.motiOptions[optionField].some((item) => normalizeSearchText(item) === normalizeSearchText(cleanValue))) {
+    state.motiOptions[optionField].push(cleanValue);
+  }
   renderMotiFormOptions();
   form[field].value = cleanValue;
   if (field === "motiType") {
@@ -35940,9 +35988,13 @@ function addMotiDropdownOption(field) {
 function updateMotiFormFromSelection() {
   const form = document.getElementById("moti-form");
   const data = getFormData(form);
+  const materialType = normalizeMotiMaterialType(data.materialType);
   form.code.value = motiLookupCode(data);
-  const match = findMotiByLibraryFields(data.motiType, data.shape, data.size);
+  const match = materialType === "black-beads"
+    ? findBlackBeadByType(data.motiType)
+    : findMotiByLibraryFields(data.motiType, data.shape, data.size);
   if (match && !form.motiId.value) {
+    form.weightPer100Pcs.value = materialType === "black-beads" ? formatStoneWeight(match.weightPer100Pcs) : "";
     form.weightPerPc.value = formatStoneWeight(match.weightPerPc) || "";
     form.pricePerPc.value = match.pricePerPc || "";
     form.remarks.value = match.remarks || "";
@@ -35950,6 +36002,11 @@ function updateMotiFormFromSelection() {
 }
 
 function handleMotiLookupChange(event) {
+  if (event.target.id === "moti-lookup-material") {
+    document.getElementById("moti-lookup-type").value = "";
+    document.getElementById("moti-lookup-shape").value = "";
+    document.getElementById("moti-lookup-size").value = "";
+  }
   if (event.target.id === "moti-lookup-type") {
     document.getElementById("moti-lookup-shape").value = "";
     document.getElementById("moti-lookup-size").value = "";
@@ -35964,35 +36021,50 @@ function handleMotiLookupChange(event) {
 }
 
 function renderMotiLookupOptions() {
+  const materialSelect = document.getElementById("moti-lookup-material");
   const typeSelect = document.getElementById("moti-lookup-type");
   const shapeSelect = document.getElementById("moti-lookup-shape");
   const sizeSelect = document.getElementById("moti-lookup-size");
-  if (!typeSelect || !shapeSelect || !sizeSelect) return;
+  if (!materialSelect || !typeSelect || !shapeSelect || !sizeSelect) return;
+  const selectedMaterial = materialSelect.value;
+  const sourceRecords = selectedMaterial
+    ? state.motis.filter((moti) => normalizeMotiMaterialType(moti.materialType) === selectedMaterial)
+    : state.motis;
   const selectedType = typeSelect.value;
   const selectedShape = shapeSelect.value;
   const selectedSize = sizeSelect.value;
-  setSelectOptions(typeSelect, motiOptionValues("motiType", state.motis), "All Type", selectedType);
+  setSelectOptions(typeSelect, motiLibraryTypeOptions(sourceRecords, selectedMaterial), "All Type", selectedType);
+  const blackBeadsOnly = selectedMaterial === "black-beads";
+  shapeSelect.disabled = blackBeadsOnly;
+  sizeSelect.disabled = blackBeadsOnly;
+  if (blackBeadsOnly) {
+    setSelectOptions(shapeSelect, [], "Not Applicable", "");
+    setSelectOptions(sizeSelect, [], "Not Applicable", "");
+    return;
+  }
   const shapeSource = typeSelect.value
-    ? state.motis.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(typeSelect.value))
-    : state.motis;
+    ? sourceRecords.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(typeSelect.value))
+    : sourceRecords;
   setSelectOptions(shapeSelect, motiOptionValues("shape", shapeSource), "All Shape", selectedShape);
   const sizeSource = shapeSource.filter((moti) => !shapeSelect.value || normalizeSearchText(moti.shape) === normalizeSearchText(shapeSelect.value));
   setSelectOptions(sizeSelect, motiOptionValues("size", sizeSource), "All Size", selectedSize);
 }
 
 function renderMotiLookup() {
+  const materialType = document.getElementById("moti-lookup-material")?.value || "";
   const type = document.getElementById("moti-lookup-type")?.value || "";
   const shape = document.getElementById("moti-lookup-shape")?.value || "";
   const size = document.getElementById("moti-lookup-size")?.value || "";
   const result = document.getElementById("moti-lookup-result");
   if (!result) return;
-  if (!type && !shape && !size) {
+  if (!materialType && !type && !shape && !size) {
     result.classList.add("empty");
-    result.textContent = "Select type, shape or size to show moti details.";
+    result.textContent = "Select material, type, shape or size to show details.";
     return;
   }
   const matches = state.motis.filter((moti) =>
-    (!type || normalizeSearchText(moti.motiType) === normalizeSearchText(type))
+    (!materialType || normalizeMotiMaterialType(moti.materialType) === materialType)
+    && (!type || normalizeSearchText(moti.motiType) === normalizeSearchText(type))
     && (!shape || normalizeSearchText(moti.shape) === normalizeSearchText(shape))
     && (!size || normalizeSizeText(moti.size) === normalizeSizeText(size))
   ).slice(0, 20);
@@ -36001,24 +36073,27 @@ function renderMotiLookup() {
     ? matches.map((moti) => `
       <article class="moti-lookup-card">
         <strong>${escapeHtml(moti.code || motiLookupCode(moti))}</strong>
+        <span><b>Material</b>${escapeHtml(motiMaterialLabel(moti.materialType))}</span>
         <span><b>Type</b>${escapeHtml(moti.motiType || "-")}</span>
         <span><b>Shape</b>${escapeHtml(moti.shape || "-")}</span>
         <span><b>Size</b>${escapeHtml(moti.size || "-")}</span>
         <span><b>Weight/Pc (g)</b>${escapeHtml(formatStoneWeight(moti.weightPerPc) || "-")}</span>
+        ${normalizeMotiMaterialType(moti.materialType) === "black-beads" ? `<span><b>100 PCS Weight (g)</b>${escapeHtml(formatStoneWeight(moti.weightPer100Pcs) || "-")}</span>` : ""}
         <span><b>Price/Pc</b>${escapeHtml(moti.pricePerPc || "-")}</span>
         <button type="button" onclick="editMoti('${escapeHtml(moti.id)}')">Edit</button>
       </article>
     `).join("")
-    : "No moti found for this type, shape and size.";
+    : "No Moti or Black Beads record found for this selection.";
 }
 
 function editMoti(id) {
-  if (!requirePageEditPermission("moti-library", "edit moti master")) return;
+  if (!requirePageEditPermission("moti-library", "edit Moti / Black Beads master")) return;
   const moti = findById("motis", id);
   if (!moti) return;
   switchMotiPage("add");
   const form = document.getElementById("moti-form");
   form.motiId.value = moti.id;
+  form.materialType.value = normalizeMotiMaterialType(moti.materialType);
   renderMotiFormOptions();
   form.motiType.value = moti.motiType || "";
   renderMotiFormOptions();
@@ -36026,17 +36101,19 @@ function editMoti(id) {
   renderMotiFormOptions();
   form.size.value = moti.size || "";
   form.code.value = moti.code || motiLookupCode(moti);
+  form.weightPer100Pcs.value = normalizeMotiMaterialType(moti.materialType) === "black-beads" ? formatStoneWeight(moti.weightPer100Pcs) : "";
   form.weightPerPc.value = formatStoneWeight(moti.weightPerPc) || "";
   form.pricePerPc.value = moti.pricePerPc || "";
   form.remarks.value = moti.remarks || "";
-  document.getElementById("moti-form-title").textContent = "Edit Moti";
-  document.getElementById("moti-submit").textContent = "Update Moti";
+  document.getElementById("moti-form-title").textContent = `Edit ${motiMaterialLabel(moti.materialType)}`;
+  document.getElementById("moti-submit").textContent = "Update Material";
   document.getElementById("cancel-moti-edit").classList.remove("hidden");
 }
 
 function removeMoti(id) {
-  if (!requirePageDeletePermission("moti-library", "delete moti from master")) return;
-  if (!confirm("Delete this moti from library?")) return;
+  if (!requirePageDeletePermission("moti-library", "delete material from Moti / BB master")) return;
+  const moti = findById("motis", id);
+  if (!confirm(`Delete this ${motiMaterialLabel(moti?.materialType)} record from the library?`)) return;
   state.motis = state.motis.filter((moti) => moti.id !== id);
   saveDeletionAndRefresh();
 }
@@ -36045,10 +36122,11 @@ function resetMotiForm() {
   const form = document.getElementById("moti-form");
   form.reset();
   form.motiId.value = "";
+  form.materialType.value = "moti";
   renderMotiFormOptions();
   form.code.value = "";
-  document.getElementById("moti-form-title").textContent = "Add Moti";
-  document.getElementById("moti-submit").textContent = "Save Moti";
+  document.getElementById("moti-form-title").textContent = "Add Moti / Black Beads";
+  document.getElementById("moti-submit").textContent = "Save Material";
   document.getElementById("cancel-moti-edit").classList.add("hidden");
 }
 
@@ -36058,7 +36136,12 @@ function motiOptionValue(field, value) {
 }
 
 function motiOptionValues(field, motis = []) {
-  const values = motis.map((moti) => motiOptionValue(field, moti[field]));
+  const sourceField = field === "bbType" ? "motiType" : field;
+  const materialType = field === "bbType" ? "black-beads" : field === "motiType" ? "moti" : "";
+  const filtered = materialType
+    ? motis.filter((moti) => normalizeMotiMaterialType(moti.materialType) === materialType)
+    : motis;
+  const values = filtered.map((moti) => motiOptionValue(field, moti[sourceField]));
   const saved = (state.motiOptions?.[field] || []).map((item) => motiOptionValue(field, item));
   return [...new Set([...values, ...saved].filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
@@ -36069,16 +36152,64 @@ function findMotiByLibraryFields(type, shape, size) {
   const shapeValue = normalizeSearchText(shape);
   const sizeValue = normalizeSizeText(size);
   return state.motis.find((moti) =>
-    normalizeSearchText(moti.motiType) === typeValue
+    normalizeMotiMaterialType(moti.materialType) === "moti"
+    && normalizeSearchText(moti.motiType) === typeValue
     && normalizeSearchText(moti.shape) === shapeValue
     && normalizeSizeText(moti.size) === sizeValue
   );
 }
 
 function motiLookupCode(moti = {}) {
+  if (normalizeMotiMaterialType(moti.materialType) === "black-beads") {
+    return `BB-${String(moti.motiType || "").replace(/[^a-z0-9.]+/gi, "-")}`.replace(/-+/g, "-").replace(/-$/, "").toUpperCase();
+  }
   return `${moti.motiType || ""}${moti.shape || ""}${normalizeSizeText(moti.size || "")}`
     .replace(/\s+/g, "")
     .toUpperCase();
+}
+
+function normalizeMotiMaterialType(value = "") {
+  const normalized = String(value || "").trim().toLowerCase().replace(/[_\s]+/g, "-");
+  return normalized === "black-beads" || normalized === "black-bead" || normalized === "bb" ? "black-beads" : "moti";
+}
+
+function motiMaterialLabel(value = "") {
+  return normalizeMotiMaterialType(value) === "black-beads" ? "Black Beads" : "Moti";
+}
+
+function motiLibraryRecords() {
+  return (state.motis || []).filter((moti) => normalizeMotiMaterialType(moti.materialType) === "moti");
+}
+
+function blackBeadLibraryRecords() {
+  return (state.motis || []).filter((moti) => normalizeMotiMaterialType(moti.materialType) === "black-beads");
+}
+
+function findBlackBeadByType(type = "") {
+  const normalizedType = normalizeBbType(type);
+  return blackBeadLibraryRecords().find((moti) => normalizeSearchText(normalizeBbType(moti.motiType)) === normalizeSearchText(normalizedType));
+}
+
+function motiLibraryTypeOptions(records = [], materialType = "") {
+  if (materialType === "black-beads") return motiOptionValues("bbType", records);
+  if (materialType === "moti") return motiOptionValues("motiType", records);
+  const values = records.map((moti) => motiOptionValue("motiType", moti.motiType));
+  const saved = [...(state.motiOptions?.motiType || []), ...(state.motiOptions?.bbType || [])]
+    .map((item) => motiOptionValue("motiType", item));
+  return [...new Set([...values, ...saved].filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+}
+
+function updateMotiLibraryModeUi() {
+  const form = document.getElementById("moti-form");
+  if (!form) return;
+  const isBlackBeads = normalizeMotiMaterialType(form.materialType.value) === "black-beads";
+  document.getElementById("moti-type-label-text").textContent = isBlackBeads ? "BB Type" : "Moti Type";
+  document.getElementById("moti-shape-field").classList.toggle("hidden", isBlackBeads);
+  document.getElementById("moti-size-field").classList.toggle("hidden", isBlackBeads);
+  document.getElementById("moti-weight-per-100-field").classList.toggle("hidden", !isBlackBeads);
+  form.weightPerPc.readOnly = isBlackBeads;
+  form.weightPerPc.placeholder = isBlackBeads ? "Calculated automatically" : "0.05000";
 }
 
 function departmentProcessesFromText(value = "") {
@@ -38155,13 +38286,14 @@ function handleDesignMotiEntryChange(changedField) {
 function renderDesignMotiEntryOptions() {
   const form = document.getElementById("stone-entry-form");
   if (!form?.entryMotiType) return;
+  const motiRecords = motiLibraryRecords();
   const selectedType = form.entryMotiType.value;
   const selectedShape = form.entryMotiShape.value;
   const selectedSize = form.entryMotiSize.value;
-  setSelectOptions(form.entryMotiType, motiOptionValues("motiType", state.motis), "Select Type", selectedType);
+  setSelectOptions(form.entryMotiType, motiOptionValues("motiType", motiRecords), "Select Type", selectedType);
   const shapeSource = form.entryMotiType.value
-    ? state.motis.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(form.entryMotiType.value))
-    : state.motis;
+    ? motiRecords.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(form.entryMotiType.value))
+    : motiRecords;
   setSelectOptions(form.entryMotiShape, motiOptionValues("shape", shapeSource), "Select Shape", selectedShape);
   const sizeSource = shapeSource.filter((moti) => !form.entryMotiShape.value || normalizeSearchText(moti.shape) === normalizeSearchText(form.entryMotiShape.value));
   setSelectOptions(form.entryMotiSize, motiOptionValues("size", sizeSource), "Select Size", selectedSize);
@@ -38239,7 +38371,7 @@ function addDesignMotiItem() {
 }
 
 function motiEditOptions(field, selected) {
-  const values = motiOptionValues(field, state.motis);
+  const values = motiOptionValues(field, motiLibraryRecords());
   const optionValues = selected && !values.includes(selected) ? [...values, selected] : values;
   return `<option value="">Select</option>${optionValues.map((value) =>
     `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(value)}</option>`
@@ -51058,7 +51190,7 @@ function billNumber(value) {
 const BILL_ITEM_GW_SAVE_INCREMENT = 0.004;
 const BILL_STONE_WEIGHT_FACTOR = 0.975;
 const BILL_STONE_RULE_VERSION = "v757-stone-breakdown";
-const BILL_BB_RATE_VERSION = "revised-2026-10-23-v2";
+const BILL_BB_RATE_VERSION = "moti-bb-library-v799";
 
 function billGwSaveAdjustmentIsApplied(item = {}) {
   return Boolean(item.gwSaveAdjustmentApplied || item.gwSaveAdjustmentAppliedAt)
@@ -51200,36 +51332,46 @@ function markBillFinalGwInputEdited(input) {
 }
 
 function normalizeBbType(value = "") {
-  const match = String(value || "").match(/\d+(?:\.\d+)?/);
-  if (!match) return "";
-  const number = Number(match[0]);
-  if (!Number.isFinite(number) || number <= 0) return "";
-  return String(number);
+  const text = String(value || "").trim().replace(/\s+/g, " ");
+  if (!text) return "";
+  const standard = text.match(/^(\d+(?:\.\d+)?)\s*(?:(?:g|gm|gms|gram|grams)\s*)?(?:\/\s*100\s*(?:pc|pcs|piece|pieces)?)?$/i);
+  if (!standard) return text;
+  const number = Number(standard[1]);
+  return Number.isFinite(number) && number > 0 ? String(number) : "";
 }
 
 function bbTypeOptions(selected = "") {
   const normalized = normalizeBbType(selected);
-  const options = [
-    ["", "Select"],
-    ["1.3", "1.3 gm / 100 pc"],
-    ["0.9", "0.9 gm / 100 pc"],
-    ["1.1", "1.1 gm / 100 pc"],
-  ];
-  return options.map(([value, label]) =>
-    `<option value="${escapeHtml(value)}" ${value === normalized ? "selected" : ""}>${escapeHtml(label)}</option>`
-  ).join("");
+  const values = new Map();
+  blackBeadLibraryRecords().forEach((record) => {
+    const value = normalizeBbType(record.motiType);
+    if (value) values.set(normalizeSearchText(value), { value, label: bbTypeLabel(value) });
+  });
+  if (normalized && !values.has(normalizeSearchText(normalized))) {
+    values.set(normalizeSearchText(normalized), { value: normalized, label: bbTypeLabel(normalized) || normalized });
+  }
+  const options = [...values.values()].sort((a, b) => a.value.localeCompare(b.value, undefined, { numeric: true, sensitivity: "base" }));
+  return `<option value="">Select</option>${options.map(({ value, label }) =>
+    `<option value="${escapeHtml(value)}" ${normalizeSearchText(value) === normalizeSearchText(normalized) ? "selected" : ""}>${escapeHtml(label)}</option>`
+  ).join("")}`;
 }
 
 function bbTypeLabel(value = "") {
   const normalized = normalizeBbType(value);
-  if (normalized === "1.3") return "1.3 gm/100 pc";
-  if (normalized === "0.9") return "0.9 gm/100 pc";
-  if (normalized === "1.1") return "1.1 gm/100 pc";
-  return "";
+  if (!normalized) return "";
+  const libraryRecord = findBlackBeadByType(normalized);
+  if (libraryRecord) {
+    const hundredWeight = formatStoneWeight(libraryRecord.weightPer100Pcs || (Number(libraryRecord.weightPerPc || 0) * 100));
+    return hundredWeight ? `${normalized} / ${hundredWeight} g per 100 pcs` : normalized;
+  }
+  return normalized;
 }
 
 function bbTypeWeightPerPc(value = "") {
   const normalized = normalizeBbType(value);
+  const libraryRecord = findBlackBeadByType(normalized);
+  const libraryWeight = Number(libraryRecord?.weightPerPc || 0) || Number(libraryRecord?.weightPer100Pcs || 0) / 100;
+  if (Number.isFinite(libraryWeight) && libraryWeight > 0) return libraryWeight;
   if (normalized === "0.9") return 0.00855;
   if (normalized === "1.3") return 0.0123;
   if (normalized === "1.1") return 0.01098;
@@ -51246,7 +51388,7 @@ function bbWeightFromType(bbNo = "", bbType = "") {
 }
 
 function billUsesRevisedBbRate(record = {}) {
-  return record.bbRateVersion === BILL_BB_RATE_VERSION;
+  return record.bbRateVersion === BILL_BB_RATE_VERSION && !record.bbRateSnapshotLocked;
 }
 
 function billStoneWeightFromActual(actualWeight = 0) {
@@ -53016,7 +53158,7 @@ function renderBillItems(lot, bill = {}) {
       ? { ...saved, bbRateVersion }
       : saved;
     const calculationItem = generatedBill.id
-      ? { ...rateCalculationItem, billStoneSnapshotLocked: true }
+      ? { ...rateCalculationItem, billStoneSnapshotLocked: true, bbRateSnapshotLocked: true }
       : rateCalculationItem;
     const lotManualWip = Boolean(lot.manualWipLot && !lot.manualWipCombinedBill && getLotOrderIds(lot).includes(order.id));
     const calculationOrder = lotManualWip ? {
@@ -53065,7 +53207,7 @@ function renderBillItems(lot, bill = {}) {
           ? "Reverse the later Office, Factory Out, Hallmarking, Sales, repair or discard movement first."
           : "";
     return `
-      <tr data-order-id="${escapeHtml(order.id)}" data-production-no="${escapeHtml(order.productionNo || "")}" data-design-no="${escapeHtml(designCode)}" data-category="${escapeHtml(order.category || "")}" data-ring-type="${escapeHtml(order.ringType || "")}" data-cm-item-type="${escapeHtml(order.cmItemType || "")}" data-color="${escapeHtml(order.color || "")}" data-job-stone-weight="${weight3(nonGold.stoneWeight)}" data-bill-actual-stone-weight="${weight3(actualStoneWeight)}" data-bill-stone-weight-factor="${manualWip ? "1" : String(automaticBillStoneWeightFactor(order))}" data-bill-bb-rate-version="${escapeHtml(bbRateVersion)}" data-manual-wip="${manualWip ? "true" : "false"}" data-purity="${escapeHtml(purity)}" data-office-status="${escapeHtml(saved.officeStatus || "")}" data-rework-lot-id="${escapeHtml(saved.reworkLotId || "")}" data-rework-lot-number="${escapeHtml(saved.reworkLotNumber || "")}" data-bill-final-gw-baseline="${escapeHtml(String(finalGwValue))}" data-bill-gw-adjustment-applied="${gwSaveAdjustmentApplied ? "true" : "false"}" data-bill-gw-adjustment-original-applied="${gwSaveAdjustmentApplied ? "true" : "false"}" data-bill-gw-edited="false">
+      <tr data-order-id="${escapeHtml(order.id)}" data-production-no="${escapeHtml(order.productionNo || "")}" data-design-no="${escapeHtml(designCode)}" data-category="${escapeHtml(order.category || "")}" data-ring-type="${escapeHtml(order.ringType || "")}" data-cm-item-type="${escapeHtml(order.cmItemType || "")}" data-color="${escapeHtml(order.color || "")}" data-job-stone-weight="${weight3(nonGold.stoneWeight)}" data-bill-actual-stone-weight="${weight3(actualStoneWeight)}" data-bill-stone-weight-factor="${manualWip ? "1" : String(automaticBillStoneWeightFactor(order))}" data-bill-bb-rate-version="${escapeHtml(bbRateVersion)}" data-bill-bb-snapshot-locked="${generatedBill.id ? "true" : "false"}" data-manual-wip="${manualWip ? "true" : "false"}" data-purity="${escapeHtml(purity)}" data-office-status="${escapeHtml(saved.officeStatus || "")}" data-rework-lot-id="${escapeHtml(saved.reworkLotId || "")}" data-rework-lot-number="${escapeHtml(saved.reworkLotNumber || "")}" data-bill-final-gw-baseline="${escapeHtml(String(finalGwValue))}" data-bill-gw-adjustment-applied="${gwSaveAdjustmentApplied ? "true" : "false"}" data-bill-gw-adjustment-original-applied="${gwSaveAdjustmentApplied ? "true" : "false"}" data-bill-gw-edited="false">
         <td>
           <div class="bill-item-select-line">
             <input type="checkbox" class="bill-item-remove-check" value="${escapeHtml(order.id)}" data-removal-blocked="${removeBlockedReason ? "true" : "false"}" ${removeBlockedReason ? "disabled" : ""} aria-label="Select ${escapeHtml(itemLabel)} for removal">
@@ -53157,8 +53299,9 @@ function billItemRows(existingItems = [], options = {}) {
     const bbNo = (bbNoInput?.value || "").trim();
     const bbType = (bbTypeInput?.value || "").trim();
     const bbRateVersion = row.dataset.billBbRateVersion || existing.bbRateVersion || "";
+    const bbRateSnapshotLocked = row.dataset.billBbSnapshotLocked === "true";
     const calculatedBbWeight = bbWeightFromType(bbNo, bbType);
-    const blackBeadsWeight = bbType && billUsesRevisedBbRate({ bbRateVersion })
+    const blackBeadsWeight = bbType && billUsesRevisedBbRate({ bbRateVersion, bbRateSnapshotLocked })
       ? calculatedBbWeight
       : Number(bbWeightInput?.value || existing.blackBeadsWeight || existing.bbWeight || 0);
     const motiWeight = Number(motiWeightInput?.value || 0);
@@ -53197,6 +53340,7 @@ function billItemRows(existingItems = [], options = {}) {
       bbNo,
       bbType: normalizeBbType(bbType),
       bbRateVersion,
+      bbWeightPer100Pcs: Number(weight3(bbTypeWeightPerPc(bbType) * 100)),
       blackBeads: bbNo || existing.blackBeads || "",
       blackBeadsWeight: Number(weight3(blackBeadsWeight)),
       bbWeight: Number(weight3(blackBeadsWeight)),
@@ -59862,9 +60006,10 @@ function normalizeState(currentState) {
     shape: currentState.stoneOptions?.shape || [],
     size: currentState.stoneOptions?.size || [],
   };
-  currentState.motis = dedupeMotiLibrary(Array.isArray(currentState.motis) ? currentState.motis : []);
+  currentState.motis = mergeDefaultBlackBeadLibrary(dedupeMotiLibrary(Array.isArray(currentState.motis) ? currentState.motis : []));
   currentState.motiOptions = {
     motiType: currentState.motiOptions?.motiType || [],
+    bbType: currentState.motiOptions?.bbType || [],
     shape: currentState.motiOptions?.shape || [],
     size: currentState.motiOptions?.size || [],
   };
@@ -60592,12 +60737,22 @@ function normalizeStone(stone) {
 }
 
 function normalizeMoti(moti = {}) {
+  const materialType = normalizeMotiMaterialType(moti.materialType || moti.material || moti.libraryType);
+  const enteredWeightPerPc = Number(moti.weightPerPc || 0);
+  const enteredWeightPer100Pcs = Number(moti.weightPer100Pcs ?? moti.weightPer100 ?? (materialType === "black-beads" && enteredWeightPerPc > 0 ? enteredWeightPerPc * 100 : 0));
+  const weightPer100Pcs = materialType === "black-beads" && Number.isFinite(enteredWeightPer100Pcs) && enteredWeightPer100Pcs > 0
+    ? formatStoneWeight(enteredWeightPer100Pcs)
+    : "";
   const normalized = {
     id: moti.id || crypto.randomUUID(),
+    materialType,
     motiType: String(moti.motiType || moti.type || "").trim().replace(/\s+/g, " "),
-    shape: String(moti.shape || "").trim().replace(/\s+/g, " "),
-    size: normalizeSizeText(moti.size || ""),
-    weightPerPc: formatStoneWeight(moti.weightPerPc),
+    shape: materialType === "black-beads" ? "" : String(moti.shape || "").trim().replace(/\s+/g, " "),
+    size: materialType === "black-beads" ? "" : normalizeSizeText(moti.size || ""),
+    weightPer100Pcs,
+    weightPerPc: materialType === "black-beads" && weightPer100Pcs
+      ? formatStoneWeight(Number(weightPer100Pcs) / 100)
+      : formatStoneWeight(moti.weightPerPc),
     pricePerPc: moti.pricePerPc || "",
     remarks: moti.remarks || "",
     createdAt: moti.createdAt || "",
@@ -60609,6 +60764,7 @@ function normalizeMoti(moti = {}) {
 
 function motiLibraryKey(moti = {}) {
   return [
+    normalizeMotiMaterialType(moti.materialType),
     normalizeSearchText(moti.motiType),
     normalizeSearchText(moti.shape),
     normalizeSizeText(moti.size).toUpperCase(),
@@ -60628,13 +60784,41 @@ function dedupeMotiLibrary(motis = []) {
     if ((!existing.weightPerPc || Number(existing.weightPerPc) === 0) && Number(moti.weightPerPc) > 0) {
       existing.weightPerPc = moti.weightPerPc;
     }
+    if ((!existing.weightPer100Pcs || Number(existing.weightPer100Pcs) === 0) && Number(moti.weightPer100Pcs) > 0) {
+      existing.weightPer100Pcs = moti.weightPer100Pcs;
+    }
     existing.pricePerPc = existing.pricePerPc || moti.pricePerPc || "";
     existing.remarks = existing.remarks || moti.remarks || "";
     existing.updatedAt = existing.updatedAt || moti.updatedAt || "";
   });
   return [...byKey.values()].sort((a, b) =>
-    `${a.motiType} ${a.shape} ${a.size}`.localeCompare(`${b.motiType} ${b.shape} ${b.size}`, undefined, { numeric: true, sensitivity: "base" })
+    `${motiMaterialLabel(a.materialType)} ${a.motiType} ${a.shape} ${a.size}`.localeCompare(`${motiMaterialLabel(b.materialType)} ${b.motiType} ${b.shape} ${b.size}`, undefined, { numeric: true, sensitivity: "base" })
   );
+}
+
+function defaultBlackBeadLibrary() {
+  return [
+    { id: "bb-library-standard-0-9", materialType: "black-beads", motiType: "0.9", weightPer100Pcs: 0.855, remarks: "Standard Black Beads type" },
+    { id: "bb-library-standard-1-1", materialType: "black-beads", motiType: "1.1", weightPer100Pcs: 1.098, remarks: "Standard Black Beads type" },
+    { id: "bb-library-standard-1-3", materialType: "black-beads", motiType: "1.3", weightPer100Pcs: 1.23, remarks: "Standard Black Beads type" },
+  ].map(normalizeMoti);
+}
+
+function mergeDefaultBlackBeadLibrary(motis = []) {
+  const merged = dedupeMotiLibrary(motis);
+  const byKey = new Map(merged.map((moti) => [motiLibraryKey(moti), moti]));
+  defaultBlackBeadLibrary().forEach((seed) => {
+    const key = motiLibraryKey(seed);
+    const existing = byKey.get(key);
+    if (!existing) {
+      merged.push(seed);
+      byKey.set(key, seed);
+      return;
+    }
+    if (!Number(existing.weightPer100Pcs || 0)) existing.weightPer100Pcs = seed.weightPer100Pcs;
+    if (!Number(existing.weightPerPc || 0)) existing.weightPerPc = seed.weightPerPc;
+  });
+  return dedupeMotiLibrary(merged);
 }
 
 function stoneLibraryKey(stone) {
