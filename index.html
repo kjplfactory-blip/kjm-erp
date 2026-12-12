@@ -7,7 +7,8 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>KHUSHALI JEWELLS MANUFACTURING</title>
-  <link rel="stylesheet" href="styles.css?v=801">
+  <link rel="stylesheet" href="styles.css?v=802">
+  <link rel="stylesheet" href="design-trace-master-v802.css?v=802">
   <link rel="stylesheet" href="pr-audit-log-v778.css?v=788">
   <link rel="stylesheet" href="department-holdings-v615.css?v=629">
   <link rel="stylesheet" href="setting-master-tiles-v617.css?v=671">
@@ -21,7 +22,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v801</small>
+        <small class="app-version-badge">App v802</small>
           </div>
         </div>
         <label>User
@@ -139,7 +140,7 @@
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-          <span class="app-version-badge">App v801</span>
+          <span class="app-version-badge">App v802</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -331,6 +332,13 @@
 
       <section id="design-trace" class="view">
         <div class="design-trace-shell">
+          <nav class="design-trace-mode-nav" aria-label="Design and order trace options">
+            <button class="active" type="button" data-design-trace-mode="product">Design / PR Search</button>
+            <button type="button" data-design-trace-mode="party">Party Order Search</button>
+            <button type="button" data-design-trace-mode="categories">Category &amp; Subcategory Master</button>
+          </nav>
+
+          <div class="design-trace-mode-panel" data-design-trace-panel="product">
           <section class="panel design-trace-search-panel">
             <div class="design-trace-heading">
               <div>
@@ -356,6 +364,55 @@
               <span>Weights, fitting accessories, Job Card, customer, department, Bill and current status will appear here.</span>
             </div>
           </section>
+          </div>
+
+          <div class="design-trace-mode-panel hidden" data-design-trace-panel="party">
+            <section class="panel design-trace-search-panel">
+              <div class="design-trace-heading">
+                <div>
+                  <span class="design-trace-eyebrow">Party-Wise Order Tracking</span>
+                  <h2>Search All Orders By Party</h2>
+                  <p>Find every active, completed and split Job Card belonging to the same customer.</p>
+                </div>
+                <span id="party-order-trace-count" class="selection-pill">All parties</span>
+              </div>
+              <form id="party-order-trace-form" class="design-trace-search-form" role="search">
+                <label for="party-order-trace-search">Party / Customer Name</label>
+                <div class="design-trace-search-row">
+                  <input id="party-order-trace-search" type="search" placeholder="Type party or customer name" autocomplete="off" spellcheck="false">
+                  <button type="submit">Search</button>
+                  <button id="party-order-trace-clear" class="ghost-button" type="button">Clear</button>
+                </div>
+                <small>Results include Job Card, PR items, due date, current department, status and Bill reference.</small>
+              </form>
+            </section>
+            <section id="party-order-trace-results" class="design-trace-results" aria-live="polite"></section>
+          </div>
+
+          <div class="design-trace-mode-panel hidden" data-design-trace-panel="categories">
+            <section class="panel category-master-panel">
+              <div class="design-trace-heading">
+                <div>
+                  <span class="design-trace-eyebrow">Job Order Structure</span>
+                  <h2>Category &amp; Subcategory Master</h2>
+                  <p>Active subcategories automatically appear during new Job Card creation. Existing Job Cards remain unchanged.</p>
+                </div>
+                <span id="category-master-count" class="selection-pill">0 categories</span>
+              </div>
+              <form id="category-master-form" class="category-master-form">
+                <label>Category
+                  <input name="category" list="category-master-category-options" placeholder="Example: CM" autocomplete="off" required>
+                </label>
+                <datalist id="category-master-category-options"></datalist>
+                <label>Subcategory
+                  <input name="subcategory" placeholder="Example: CME" autocomplete="off">
+                </label>
+                <button type="submit">Add Category / Subcategory</button>
+              </form>
+              <small class="category-master-note">Leave Subcategory blank when the Category itself is the only item. Owner and Manager can modify this master.</small>
+            </section>
+            <section id="category-master-results" class="category-master-results" aria-live="polite"></section>
+          </div>
         </div>
       </section>
 
@@ -4409,7 +4466,7 @@
   <script src="non-gold-issue-v705.js?v=713"></script>
   <script src="ledger-reconciliation-v687.js?v=687"></script>
     <script src="job-card-lot-merge-v716.js?v=716"></script>
-  <script src="app.js?v=801"></script>
+  <script src="app.js?v=802"></script>
   <script src="office-reference-bills-v715.js?v=766"></script>
   <script src="sequential-numbering-v714.js?v=745"></script>
   <script src="setting-split-v611.js?v=611"></script>
@@ -4424,5 +4481,6 @@
   <script src="diamond-billing-v753.js?v=766"></script>
   <script src="pr-audit-log-v778.js?v=788"></script>
   <script src="owner-daily-customer-report-v796.js?v=799"></script>
+  <script src="design-trace-master-v802.js?v=802"></script>
 </body>
 </html>
