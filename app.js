@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v804";
+const APP_VERSION = "v805";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -3796,10 +3796,20 @@ function isReferenceOnlyFactoryLedgerEntry(entry = {}) {
 }
 
 function activeOperationalBills(sourceState = state) {
+  if (sourceState === state && activeRenderCache) {
+    return renderCachedValue("activeOperationalBills", () =>
+      (state.bills || []).filter((bill) => !isReferenceOnlyBill(bill))
+    );
+  }
   return (sourceState.bills || []).filter((bill) => !isReferenceOnlyBill(bill));
 }
 
 function activeOperationalLots(sourceState = state) {
+  if (sourceState === state && activeRenderCache) {
+    return renderCachedValue("activeOperationalLots", () =>
+      (state.lots || []).filter((lot) => !isReferenceOnlyBillLot(lot))
+    );
+  }
   return (sourceState.lots || []).filter((lot) => !isReferenceOnlyBillLot(lot));
 }
 
@@ -10821,7 +10831,9 @@ function applyCloudState(cloudState, cloudUpdatedAt = "", options = {}) {
   const reconciledCloudState = usesAuthoritativeCloudState
     ? cloudState
     : reconcileIncomingCloudState(state, cloudState, options.previousCloudBaseline || null);
-  const preservedLocalData = !syncValuesEqual(reconciledCloudState, cloudState);
+  const preservedLocalData = usesAuthoritativeCloudState
+    ? false
+    : !syncValuesEqual(reconciledCloudState, cloudState);
   const shouldUpgradeCloudVersion = !options.recoveryFallback && cloudStateNeedsCurrentVersionSave(cloudState);
   if (shouldUpgradeCloudVersion) {
     const sourceVersion = cloudBackupVersionLabel(cloudState);
@@ -24112,11 +24124,26 @@ function lotsForOrder(order) {
 }
 
 function findBillItemForOrder(order) {
-  const cacheKey = order.id || order.productionNo || "";
-  const cachedItems = activeRenderCache
-    ? renderCachedValue("billItemsByOrder", () => new Map())
-    : null;
-  if (cachedItems?.has(cacheKey)) return cachedItems.get(cacheKey);
+  if (activeRenderCache) {
+    const cachedItems = renderCachedValue("billItemsByOrder", () => {
+      const index = new Map();
+      state.lots.forEach((lot) => {
+        const bill = billForLotRecord(lot);
+        if (!bill?.items?.length) return;
+        bill.items.forEach((item) => {
+          const result = { lot, bill, item };
+          const orderId = String(item.orderId || "");
+          const productionNo = String(item.productionNo || "");
+          if (orderId && !index.has("id:" + orderId)) index.set("id:" + orderId, result);
+          if (productionNo && !index.has("pr:" + productionNo)) index.set("pr:" + productionNo, result);
+        });
+      });
+      return index;
+    });
+    const byId = order.id ? cachedItems.get("id:" + String(order.id)) : null;
+    const byProduction = order.productionNo ? cachedItems.get("pr:" + String(order.productionNo)) : null;
+    return byId || byProduction || null;
+  }
   for (const lot of state.lots) {
     const bill = billForLotRecord(lot);
     if (!bill?.items?.length) continue;
@@ -24126,11 +24153,9 @@ function findBillItemForOrder(order) {
     );
     if (found) {
       const result = { lot, bill, item: found };
-      cachedItems?.set(cacheKey, result);
       return result;
     }
   }
-  cachedItems?.set(cacheKey, null);
   return null;
 }
 
@@ -35152,6 +35177,10 @@ function render(options = {}) {
   const view = requestedView || activeViewId() || "dashboard";
   return withRenderCache(() => {
     renderLoginUserOptions();
+    if (!currentUser) {
+      applyAccessControl();
+      return;
+    }
     renderSelects(view);
     renderActiveView(view);
     applyAccessControl();
@@ -38948,7 +38977,9 @@ function designStoneSummaryText(items = []) {
 
 function operationalTaskDefinitions() {
   if (!activeRenderCache) return withRenderCache(operationalTaskDefinitions);
-  const activeJobs = groupedJobOrders((order) => !isCompletedOrder(order), "active");
+  const activeJobs = renderCachedValue("activeGroupedJobOrders", () =>
+    groupedJobOrdersUncached((order) => !isCompletedOrder(order), "active")
+  );
   const urgentJobs = activeJobs.filter((job) => job.urgent || Number(daysRemaining(job.dueDate)) < 0);
   const pendingBills = activeOperationalLots().filter((lot) => {
     const bill = billForLotRecord(lot);
@@ -39049,7 +39080,9 @@ function renderDashboard() {
 
   renderOperationsCenter();
 
-  const pendingOrders = groupedJobOrders((order) => !isCompletedOrder(order), "active");
+  const pendingOrders = renderCachedValue("activeGroupedJobOrders", () =>
+    groupedJobOrdersUncached((order) => !isCompletedOrder(order), "active")
+  );
   document.getElementById("pending-orders-list").innerHTML = pendingOrders.length
     ? pendingOrders.map(dashboardPendingOrderItem).join("")
     : '<div class="empty">No pending job orders.</div>';
@@ -39080,15 +39113,17 @@ function dashboardPendingOrderItem(job) {
 }
 
 function recentDashboardTransfers(limit = 30) {
-  const lotTransfers = activeOperationalLots()
-    .flatMap((lot) => (lot.transfers || []).map((transfer) => ({ type: "lot-transfer", lot, transfer })));
-  return [...safeDepartmentTransferHistoryEntries(), ...lotTransfers]
-    .sort((a, b) => {
-      const aData = a.transfer || a.issue || a.departmentReturn || {};
-      const bData = b.transfer || b.issue || b.departmentReturn || {};
-      return String(bData.createdAt || bData.date || "").localeCompare(String(aData.createdAt || aData.date || ""));
-    })
-    .slice(0, limit);
+  const transfers = renderCachedValue("recentDashboardTransfers", () => {
+    const lotTransfers = activeOperationalLots()
+      .flatMap((lot) => (lot.transfers || []).map((transfer) => ({ type: "lot-transfer", lot, transfer })));
+    return [...safeDepartmentTransferHistoryEntries(), ...lotTransfers]
+      .sort((a, b) => {
+        const aData = a.transfer || a.issue || a.departmentReturn || {};
+        const bData = b.transfer || b.issue || b.departmentReturn || {};
+        return String(bData.createdAt || bData.date || "").localeCompare(String(aData.createdAt || aData.date || ""));
+      });
+  });
+  return transfers.slice(0, limit);
 }
 
 function dashboardTransferItem(entry) {
@@ -41548,7 +41583,23 @@ function jobCurrentStage(orders = []) {
 }
 
 function orderCurrentStage(order = {}) {
-  const officeEntry = officeItems().find(({ item }) => item.orderId === order.id || item.productionNo === order.productionNo);
+  const officeEntry = activeRenderCache
+    ? (() => {
+      const index = renderCachedValue("officeItemsByOrder", () => {
+        const entries = new Map();
+        officeItems().forEach((entry) => {
+          const orderId = String(entry.item?.orderId || "");
+          const productionNo = String(entry.item?.productionNo || "");
+          if (orderId && !entries.has("id:" + orderId)) entries.set("id:" + orderId, entry);
+          if (productionNo && !entries.has("pr:" + productionNo)) entries.set("pr:" + productionNo, entry);
+        });
+        return entries;
+      });
+      return (order.id && index.get("id:" + String(order.id)))
+        || (order.productionNo && index.get("pr:" + String(order.productionNo)))
+        || null;
+    })()
+    : officeItems().find(({ item }) => item.orderId === order.id || item.productionNo === order.productionNo);
   if (officeEntry) return officeItemLocation(officeEntry.item);
   const repairEntry = findBillItemForOrder(order);
   if (repairEntry?.item && isRepairItem(repairEntry.item)) {
