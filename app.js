@@ -17,8 +17,9 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v802";
+const APP_VERSION = "v803";
 const APP_BUILD = appVersionBuild(APP_VERSION);
+window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
 const MIN_NORMALIZED_STATE_BUILD = 653;
 const FAST_STATE_LOAD_MIN_BUILD = 665;
@@ -303,6 +304,7 @@ async function attemptAutomaticAppReload(options = {}) {
     showAppUpdateBanner("DATA IS SAFE. OPENING THE NEW ERP VERSION NOW.", true);
     const nextUrl = new URL(window.location.href);
     nextUrl.searchParams.set("_erp_version", String(appVersionPendingUpdate.build));
+    nextUrl.searchParams.set("_erp_reload", String(Date.now()));
     window.setTimeout(() => window.location.replace(nextUrl.toString()), 700);
   } finally {
     appVersionReloadAttempting = false;

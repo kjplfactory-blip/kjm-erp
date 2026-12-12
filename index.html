@@ -7,8 +7,8 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>KHUSHALI JEWELLS MANUFACTURING</title>
-  <link rel="stylesheet" href="styles.css?v=802">
-  <link rel="stylesheet" href="design-trace-master-v802.css?v=802">
+  <link rel="stylesheet" href="styles.css?v=803">
+  <link rel="stylesheet" href="design-trace-master-v803.css?v=803">
   <link rel="stylesheet" href="pr-audit-log-v778.css?v=788">
   <link rel="stylesheet" href="department-holdings-v615.css?v=629">
   <link rel="stylesheet" href="setting-master-tiles-v617.css?v=671">
@@ -22,7 +22,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v802</small>
+        <small class="app-version-badge">App v803</small>
           </div>
         </div>
         <label>User
@@ -140,7 +140,7 @@
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-          <span class="app-version-badge">App v802</span>
+          <span class="app-version-badge">App v803</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -4466,7 +4466,7 @@
   <script src="non-gold-issue-v705.js?v=713"></script>
   <script src="ledger-reconciliation-v687.js?v=687"></script>
     <script src="job-card-lot-merge-v716.js?v=716"></script>
-  <script src="app.js?v=802"></script>
+  <script src="app.js?v=803"></script>
   <script src="office-reference-bills-v715.js?v=766"></script>
   <script src="sequential-numbering-v714.js?v=745"></script>
   <script src="setting-split-v611.js?v=611"></script>
@@ -4481,6 +4481,45 @@
   <script src="diamond-billing-v753.js?v=766"></script>
   <script src="pr-audit-log-v778.js?v=788"></script>
   <script src="owner-daily-customer-report-v796.js?v=799"></script>
-  <script src="design-trace-master-v802.js?v=802"></script>
+  <script src="design-trace-master-v803.js?v=803"></script>
+  <script>
+    (() => {
+      const expectedBuild = 803;
+      const repairKey = "kjm-erp-mixed-build-reload";
+      const appBuild = Number(window.__KJM_ERP_BUILD__ || 0);
+      const categoryBuild = Number(window.__KJM_CATEGORY_MASTER_BUILD__ || 0);
+      if (appBuild === expectedBuild && categoryBuild === expectedBuild) {
+        sessionStorage.removeItem(repairKey);
+        return;
+      }
+      const attempts = Number(sessionStorage.getItem(repairKey) || 0);
+      if (attempts >= 3) {
+        const notice = document.createElement("div");
+        notice.setAttribute("role", "alert");
+        notice.style.cssText = "position:fixed;inset:auto 12px 12px 12px;z-index:999999;padding:12px 16px;background:#fff4cf;border:2px solid #b8860b;color:#17365d;font:700 13px Arial,sans-serif;text-align:center";
+        notice.innerHTML = 'THE ERP UPDATE FILES DID NOT FINISH LOADING. YOUR DATA IS SAFE. <button type="button" style="margin-left:10px;padding:7px 12px;font-weight:800">REFRESH ERP</button>';
+        notice.querySelector("button").addEventListener("click", () => {
+          sessionStorage.removeItem(repairKey);
+          const next = new URL(window.location.href);
+          next.searchParams.set("_erp_version", String(expectedBuild));
+          next.searchParams.set("_erp_reload", String(Date.now()));
+          window.location.replace(next.toString());
+        });
+        document.body.appendChild(notice);
+        return;
+      }
+      try {
+        if (typeof saveOrderDraft === "function") saveOrderDraft();
+        if (typeof persistStateToBrowser === "function") persistStateToBrowser({ context: "ERP file version repair" });
+      } catch (error) {
+        console.warn("ERP file version repair could not persist the current screen.", error);
+      }
+      sessionStorage.setItem(repairKey, String(attempts + 1));
+      const next = new URL(window.location.href);
+      next.searchParams.set("_erp_version", String(expectedBuild));
+      next.searchParams.set("_erp_reload", String(Date.now()));
+      window.location.replace(next.toString());
+    })();
+  </script>
 </body>
 </html>
