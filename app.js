@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v806";
+const APP_VERSION = "v807";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -50,7 +50,9 @@ const ERP_STATE_INDEXED_DB_STORE = "states";
 const ERP_STATE_INDEXED_DB_KEY = "latest";
 const ERP_PENDING_SYNC_INDEXED_DB_KEY = "pending-sync-mutations-v1";
 const ERP_STATE_INDEXED_DB_POINTER_FORMAT = "KJM-ERP-INDEXEDDB-POINTER";
-const ERP_FULL_LOCAL_SNAPSHOT_MIN_INTERVAL_MS = 30 * 1000;
+const ERP_FULL_LOCAL_SNAPSHOT_MIN_INTERVAL_MS = 2 * 60 * 1000;
+const ERP_FULL_LOCAL_SNAPSHOT_IDLE_DELAY_MS = 4000;
+const PENDING_SYNC_JOURNAL_DEBOUNCE_MS = 35;
 const LOCAL_SYNC_DIRTY_STORAGE_KEY = "gold-jewellery-erp-local-sync-dirty";
 const LOCAL_COMPACT_MODE_SESSION_KEY = "gold-jewellery-erp-compact-storage-mode";
 const LOCAL_SYNC_MUTATION_STORAGE_KEY = "gold-jewellery-erp-pending-mutations-v1";
@@ -413,6 +415,8 @@ let erpStateIndexedDbFailureReported = false;
 let erpStateIndexedDbLastWriteAt = 0;
 let pendingSyncJournalIndexedDbPendingRecord = null;
 let pendingSyncJournalIndexedDbWritePromise = null;
+let pendingSyncJournalIndexedDbSchedulePromise = null;
+let pendingSyncJournalIndexedDbScheduleTimer = null;
 let pendingSyncJournalIndexedDbFailureReported = false;
 const centralSerialPoolsV703 = { job: [], production: [], lot: [], bill: [] };
 const centralSerialPrefetchV703 = new Map();
@@ -475,6 +479,9 @@ const designImageCloudPending = new Map();
 const designImageUnsyncedIds = new Set();
 let designThumbnailObserver = null;
 let activeRenderCache = null;
+const stateCollectionLookupCache = new Map();
+const selectOptionHtmlCache = new WeakMap();
+let readOnlyControlsApplied = false;
 let billDesignHoverRequest = 0;
 let lastUserInteractionAt = 0;
 let splitUrgencyResolver = null;
@@ -6049,27 +6056,43 @@ function readOnlyFieldAllowed(control) {
 }
 
 function applyReadOnlyControls() {
-  document.body.classList.toggle("read-only-user", isReadOnlyUser());
+  const readOnly = isReadOnlyUser();
+  document.body.classList.toggle("read-only-user", readOnly);
+  if (!readOnly && !readOnlyControlsApplied) return;
   document.querySelectorAll("[data-readonly-locked='true']").forEach((control) => {
     control.disabled = control.dataset.readonlyWasDisabled === "true";
     control.removeAttribute("aria-disabled");
     delete control.dataset.readonlyLocked;
     delete control.dataset.readonlyWasDisabled;
   });
-  if (!isReadOnlyUser()) return;
-  document.querySelectorAll("form:not(#login-form) input, form:not(#login-form) select, form:not(#login-form) textarea, input[type='file']").forEach((control) => {
+  readOnlyControlsApplied = false;
+  if (!readOnly) return;
+  const activeView = document.querySelector(".view.active-view");
+  const topbar = document.querySelector(".topbar");
+  const openDialogs = [...document.querySelectorAll("dialog[open]")];
+  const scopes = [topbar, activeView, ...openDialogs].filter(Boolean);
+  const eachControl = (selector, callback) => {
+    const seen = new Set();
+    scopes.forEach((scope) => scope.querySelectorAll(selector).forEach((control) => {
+      if (seen.has(control)) return;
+      seen.add(control);
+      callback(control);
+    }));
+  };
+  eachControl("form:not(#login-form) input, form:not(#login-form) select, form:not(#login-form) textarea, input[type='file']", (control) => {
     if (readOnlyFieldAllowed(control)) return;
     control.dataset.readonlyWasDisabled = control.disabled ? "true" : "false";
     control.disabled = true;
     control.dataset.readonlyLocked = "true";
   });
-  document.querySelectorAll("button, input[type='button'], input[type='submit']").forEach((button) => {
+  eachControl("button, input[type='button'], input[type='submit']", (button) => {
     if (readOnlyButtonAllowed(button)) return;
     button.dataset.readonlyWasDisabled = button.disabled ? "true" : "false";
     button.disabled = true;
     button.setAttribute("aria-disabled", "true");
     button.dataset.readonlyLocked = "true";
   });
+  readOnlyControlsApplied = true;
 }
 
 function canCreateBill() {
@@ -6319,14 +6342,14 @@ function queueFullErpStateToIndexedDb(source = state) {
   erpStateIndexedDbSchedulePromise = new Promise((resolve) => {
     clearTimeout(erpStateIndexedDbScheduleTimer);
     const elapsed = Date.now() - erpStateIndexedDbLastWriteAt;
-    const delay = Math.max(500, ERP_FULL_LOCAL_SNAPSHOT_MIN_INTERVAL_MS - elapsed);
-    erpStateIndexedDbScheduleTimer = setTimeout(() => {
+    const delay = Math.max(ERP_FULL_LOCAL_SNAPSHOT_IDLE_DELAY_MS, ERP_FULL_LOCAL_SNAPSHOT_MIN_INTERVAL_MS - elapsed);
+    const beginWrite = () => {
       erpStateIndexedDbScheduleTimer = null;
       erpStateIndexedDbSchedulePromise = null;
       erpStateIndexedDbWritePromise = (async () => {
-        while (erpStateIndexedDbPendingRecord) {
-          const record = erpStateIndexedDbPendingRecord;
-          erpStateIndexedDbPendingRecord = null;
+        const record = erpStateIndexedDbPendingRecord;
+        erpStateIndexedDbPendingRecord = null;
+        if (record) {
           await writeErpStateIndexedDbRecord(record);
           erpStateIndexedDbLastWriteAt = Date.now();
           if (localStorageCompactMode) writeErpStateIndexedDbPointer(record);
@@ -6340,6 +6363,13 @@ function queueFullErpStateToIndexedDb(source = state) {
         if (erpStateIndexedDbPendingRecord) queueFullErpStateToIndexedDb(erpStateIndexedDbPendingRecord.state);
       });
       erpStateIndexedDbWritePromise.then(resolve);
+    };
+    erpStateIndexedDbScheduleTimer = setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(beginWrite, { timeout: 2500 });
+      } else {
+        beginWrite();
+      }
     }, delay);
   });
   return erpStateIndexedDbSchedulePromise;
@@ -6350,26 +6380,33 @@ function queuePendingSyncJournalToIndexedDb(journal = pendingSyncMutations) {
   pendingSyncJournalIndexedDbPendingRecord = {
     id: ERP_PENDING_SYNC_INDEXED_DB_KEY,
     savedAt: Number(journal.savedAt || Date.now()),
-    journal: structuredClone(journal),
+    journal,
   };
   if (pendingSyncJournalIndexedDbWritePromise) return pendingSyncJournalIndexedDbWritePromise;
-  pendingSyncJournalIndexedDbWritePromise = (async () => {
-    while (pendingSyncJournalIndexedDbPendingRecord) {
-      const record = pendingSyncJournalIndexedDbPendingRecord;
-      pendingSyncJournalIndexedDbPendingRecord = null;
-      await writeErpStateIndexedDbRecord(record);
-    }
-    return true;
-  })().catch((error) => {
-    console.warn("The pending cloud-change journal could not be written to large browser storage.", error);
-    return false;
-  }).finally(() => {
-    pendingSyncJournalIndexedDbWritePromise = null;
-    if (pendingSyncJournalIndexedDbPendingRecord) {
-      queuePendingSyncJournalToIndexedDb(pendingSyncJournalIndexedDbPendingRecord.journal);
-    }
+  if (pendingSyncJournalIndexedDbSchedulePromise) return pendingSyncJournalIndexedDbSchedulePromise;
+  pendingSyncJournalIndexedDbSchedulePromise = new Promise((resolve) => {
+    clearTimeout(pendingSyncJournalIndexedDbScheduleTimer);
+    pendingSyncJournalIndexedDbScheduleTimer = setTimeout(() => {
+      pendingSyncJournalIndexedDbScheduleTimer = null;
+      pendingSyncJournalIndexedDbSchedulePromise = null;
+      pendingSyncJournalIndexedDbWritePromise = (async () => {
+        const record = pendingSyncJournalIndexedDbPendingRecord;
+        pendingSyncJournalIndexedDbPendingRecord = null;
+        if (record) await writeErpStateIndexedDbRecord(record);
+        return true;
+      })().catch((error) => {
+        console.warn("The pending cloud-change journal could not be written to large browser storage.", error);
+        return false;
+      }).finally(() => {
+        pendingSyncJournalIndexedDbWritePromise = null;
+        if (pendingSyncJournalIndexedDbPendingRecord) {
+          queuePendingSyncJournalToIndexedDb(pendingSyncJournalIndexedDbPendingRecord.journal);
+        }
+      });
+      pendingSyncJournalIndexedDbWritePromise.then(resolve);
+    }, PENDING_SYNC_JOURNAL_DEBOUNCE_MS);
   });
-  return pendingSyncJournalIndexedDbWritePromise;
+  return pendingSyncJournalIndexedDbSchedulePromise;
 }
 
 function monitorPendingSyncJournalIndexedDbWrite(writePromise) {
@@ -6585,25 +6622,17 @@ function persistPendingSyncMutations() {
     if (!hasChanges) {
       localStorage.removeItem(LOCAL_SYNC_MUTATION_STORAGE_KEY);
       localStorageSaved = true;
+    } else if (indexedDbWrite) {
+      // IndexedDB is the authoritative changed-record journal. Avoid serializing
+      // the same growing journal into small synchronous browser storage on every click.
+      localStorage.removeItem(LOCAL_SYNC_MUTATION_STORAGE_KEY);
     } else {
       const payload = JSON.stringify(pendingSyncMutations);
-      const estimatedBytes = payload.length * 2;
-      if (!indexedDbWrite || estimatedBytes <= LOCAL_SYNC_MUTATION_SOFT_LIMIT_BYTES) {
-        localStorage.setItem(LOCAL_SYNC_MUTATION_STORAGE_KEY, payload);
-        localStorageSaved = true;
-      } else {
-        localStorage.removeItem(LOCAL_SYNC_MUTATION_STORAGE_KEY);
-      }
+      localStorage.setItem(LOCAL_SYNC_MUTATION_STORAGE_KEY, payload);
+      localStorageSaved = true;
     }
   } catch (error) {
     console.warn("Small browser storage is full; the changed-record journal is using large browser storage instead.", error);
-    if (indexedDbWrite) {
-      try {
-        localStorage.removeItem(LOCAL_SYNC_MUTATION_STORAGE_KEY);
-      } catch (cleanupError) {
-        // The large-storage journal remains authoritative even if a stale small copy cannot be removed.
-      }
-    }
   }
 
   const indexedDbQueued = monitorPendingSyncJournalIndexedDbWrite(indexedDbWrite);
@@ -7172,6 +7201,7 @@ function saveState(options = {}) {
   }
   if (!persistStateToBrowser(options)) return false;
   lastLocallyPersistedState = updatePersistedStateBaseline(lastLocallyPersistedState, state, changeAnalysis);
+  invalidateStateCollectionLookups(changeAnalysis.changedKeys);
   invalidateUniversalSearchIndexForChanges(changeAnalysis);
   markLocalSyncDirty();
   supabaseLastLocalChangeAt = Date.now();
@@ -7207,6 +7237,7 @@ function saveStateLocalOnly(options = {}) {
   }
   if (!persistStateToBrowser(options)) return false;
   lastLocallyPersistedState = updatePersistedStateBaseline(lastLocallyPersistedState, state, changeAnalysis);
+  invalidateStateCollectionLookups(changeAnalysis.changedKeys);
   invalidateUniversalSearchIndexForChanges(changeAnalysis);
   markLocalSyncDirty();
   supabaseLastLocalChangeAt = Date.now();
@@ -11071,6 +11102,11 @@ function openDashboardDepartment(department) {
   openDepartmentTransferHistory(label);
 }
 
+function activeOrderPageName() {
+  const activePage = document.querySelector(".order-page.active-order-page")?.id || "";
+  return activePage.startsWith("order-page-") ? activePage.slice("order-page-".length) : "";
+}
+
 function switchOrderPage(page) {
   document.querySelectorAll("[data-order-page]").forEach((button) => {
     button.classList.toggle("active", button.dataset.orderPage === page);
@@ -11078,6 +11114,7 @@ function switchOrderPage(page) {
   document.querySelectorAll(".order-page").forEach((section) => {
     section.classList.toggle("active-order-page", section.id === `order-page-${page}`);
   });
+  if (page && activeViewId() === "orders") renderOrders();
 }
 
 function renderFittingAccessoriesDepartmentOptions(selectedId = "") {
@@ -14597,13 +14634,33 @@ function renderCachedValue(key, factory) {
   return value;
 }
 
+function collectionLookup(collection, items = []) {
+  const firstId = items[0]?.id || "";
+  const lastId = items.at(-1)?.id || "";
+  const cached = stateCollectionLookupCache.get(collection);
+  if (cached && cached.items === items && cached.length === items.length && cached.firstId === firstId && cached.lastId === lastId) {
+    return cached.map;
+  }
+  const map = new Map(items.map((item) => [item.id, item]));
+  stateCollectionLookupCache.set(collection, { items, length: items.length, firstId, lastId, map });
+  return map;
+}
+
+function invalidateStateCollectionLookups(keys = null) {
+  if (!keys) {
+    stateCollectionLookupCache.clear();
+    return;
+  }
+  [...keys].forEach((key) => stateCollectionLookupCache.delete(key));
+}
+
 function findById(collection, id) {
   const items = Array.isArray(state[collection]) ? state[collection] : [];
-  if (!activeRenderCache) return items.find((item) => item.id === id);
-  if (!activeRenderCache.lookups.has(collection)) {
-    activeRenderCache.lookups.set(collection, new Map(items.map((item) => [item.id, item])));
+  if (activeRenderCache) {
+    if (!activeRenderCache.lookups.has(collection)) activeRenderCache.lookups.set(collection, collectionLookup(collection, items));
+    return activeRenderCache.lookups.get(collection).get(id);
   }
-  return activeRenderCache.lookups.get(collection).get(id);
+  return collectionLookup(collection, items).get(id);
 }
 
 function getLotOrderIds(lot) {
@@ -35166,7 +35223,7 @@ function render(options = {}) {
   const requestedView = typeof options === "string" ? options : options.view;
   const view = requestedView || activeViewId() || "dashboard";
   return withRenderCache(() => {
-    renderLoginUserOptions();
+    if (!currentUser || view === "users") renderLoginUserOptions();
     if (!currentUser) {
       applyAccessControl();
       return;
@@ -35175,6 +35232,15 @@ function render(options = {}) {
     renderActiveView(view);
     applyAccessControl();
   });
+}
+
+function setSelectOptions(select, html, selectedValue = "", validSelection = null) {
+  if (!select) return;
+  if (selectOptionHtmlCache.get(select) !== html) {
+    select.innerHTML = html;
+    selectOptionHtmlCache.set(select, html);
+  }
+  if (selectedValue && (!validSelection || validSelection(selectedValue))) select.value = selectedValue;
 }
 
 function renderLoginUsers() {
@@ -36282,8 +36348,12 @@ function renderSelects(view = activeViewId() || "dashboard") {
       .join("");
     document.querySelectorAll('select[name="customerId"]').forEach((select) => {
       const selected = select.value;
-      select.innerHTML = customerOptions || '<option value="">Add a customer first</option>';
-      if (selected && state.customers.some((customer) => customer.id === selected)) select.value = selected;
+      setSelectOptions(
+        select,
+        customerOptions || '<option value="">Add a customer first</option>',
+        selected,
+        (value) => state.customers.some((customer) => customer.id === value),
+      );
     });
   }
 
@@ -36293,8 +36363,8 @@ function renderSelects(view = activeViewId() || "dashboard") {
     const designOptions = renderDesignOptions();
     document.querySelectorAll('select[name="designId"]').forEach((select) => {
       const selected = select.value;
-      select.innerHTML = designOptions;
-      select.value = state.designs.some((design) => design.id === selected) ? selected : "";
+      setSelectOptions(select, designOptions, selected, (value) => state.designs.some((design) => design.id === value));
+      if (selected && !state.designs.some((design) => design.id === selected)) select.value = "";
     });
   }
 
@@ -36309,8 +36379,12 @@ function renderSelects(view = activeViewId() || "dashboard") {
       const selector = view === "production" ? '#production-form select[name="karigarId"]' : 'select[name="karigarId"]';
       document.querySelectorAll(selector).forEach((select) => {
         const selected = select.value;
-        select.innerHTML = karigarOptions || '<option value="">Add a department first</option>';
-        if (selected && state.karigars.some((karigar) => karigar.id === selected)) select.value = selected;
+        setSelectOptions(
+          select,
+          karigarOptions || '<option value="">Add a department first</option>',
+          selected,
+          (value) => state.karigars.some((karigar) => karigar.id === value),
+        );
       });
     }
 
@@ -40488,52 +40562,55 @@ function renderOrders() {
 }
 
 function renderOrdersCached() {
-  const activeQuery = jobOrderSearchQuery("job-order-search");
-  const completedQuery = jobOrderSearchQuery("completed-job-order-search");
-  const customerQuery = jobOrderSearchQuery("customer-job-order-search");
-  const activeJobs = activeQuery
-    ? searchedJobOrderFamilies(activeQuery)
-    : groupedJobOrders((order) => !isCompletedOrder(order), "active");
-  const completedJobs = completedQuery
-    ? searchedJobOrderFamilies(completedQuery)
-    : groupedJobOrders(isCompletedOrder, "completed");
-  const customerJobs = customerOrderJobCards(customerQuery);
-  const activePageCount = Math.max(1, Math.ceil(activeJobs.length / jobOrderPageSize));
-  const completedPageCount = Math.max(1, Math.ceil(completedJobs.length / jobOrderPageSize));
-  const customerPageCount = Math.max(1, Math.ceil(customerJobs.length / jobOrderPageSize));
-  activeJobOrderPage = Math.min(activeJobOrderPage, activePageCount);
-  completedJobOrderPage = Math.min(completedJobOrderPage, completedPageCount);
-  customerJobOrderPage = Math.min(customerJobOrderPage, customerPageCount);
-  const visibleActiveJobs = activeQuery
-    ? activeJobs
-    : activeJobs.slice((activeJobOrderPage - 1) * jobOrderPageSize, activeJobOrderPage * jobOrderPageSize);
-  const visibleCompletedJobs = completedQuery
-    ? completedJobs
-    : completedJobs.slice((completedJobOrderPage - 1) * jobOrderPageSize, completedJobOrderPage * jobOrderPageSize);
-  const visibleCustomerJobs = customerQuery
-    ? customerJobs
-    : customerJobs.slice((customerJobOrderPage - 1) * jobOrderPageSize, customerJobOrderPage * jobOrderPageSize);
-  const activeRows = activeQuery
-    ? jobOrderFamilySearchRows(visibleActiveJobs)
-    : visibleActiveJobs.map(orderTableRow).join("");
-  const completedRows = completedQuery
-    ? jobOrderFamilySearchRows(visibleCompletedJobs)
-    : visibleCompletedJobs.map(orderTableRow).join("");
-  const customerRows = visibleCustomerJobs.map((job) => orderTableRow(job, {
-    customerOrder: true,
-    customerDueClass: customerOrderDueClass(job.dueDate),
-  })).join("");
-  document.getElementById("orders-table").innerHTML = activeRows || tableEmpty(3, activeQuery ? "No Job Order matches this search." : "No active job orders recorded.");
-  document.getElementById("completed-orders-table").innerHTML = completedRows || tableEmpty(3, completedQuery ? "No Job Order matches this search." : "No completed job orders recorded.");
-  document.getElementById("customer-orders-table").innerHTML = customerRows || tableEmpty(3, customerQuery ? "No Customer Order Job Card matches this search." : "No pending customer Job Cards recorded.");
-  renderCustomerOrderDepartmentView(customerQuery);
-  renderJobOrderSearchSummary("job-order-search-summary", activeJobs, activeQuery, "active");
-  renderJobOrderSearchSummary("completed-job-order-search-summary", completedJobs, completedQuery, "completed");
-  renderCustomerJobOrderSummary(customerJobs, customerQuery);
-  renderJobOrderPagination("job-order-pagination", activeJobOrderPage, activePageCount, activeJobs.length, "job-order-page", Boolean(activeQuery));
-  renderJobOrderPagination("completed-job-order-pagination", completedJobOrderPage, completedPageCount, completedJobs.length, "completed-job-order-page", Boolean(completedQuery));
-  renderJobOrderPagination("customer-job-order-pagination", customerJobOrderPage, customerPageCount, customerJobs.length, "customer-job-order-page", Boolean(customerQuery) || customerJobOrderViewMode === "department");
-  renderRepairJobOrders();
+  const page = activeOrderPageName();
+  if (!page || page === "create") return;
+
+  if (page === "active") {
+    const query = jobOrderSearchQuery("job-order-search");
+    const jobs = query
+      ? searchedJobOrderFamilies(query)
+      : groupedJobOrders((order) => !isCompletedOrder(order), "active");
+    const pageCount = Math.max(1, Math.ceil(jobs.length / jobOrderPageSize));
+    activeJobOrderPage = Math.min(activeJobOrderPage, pageCount);
+    const visible = query ? jobs : jobs.slice((activeJobOrderPage - 1) * jobOrderPageSize, activeJobOrderPage * jobOrderPageSize);
+    const rows = query ? jobOrderFamilySearchRows(visible) : visible.map(orderTableRow).join("");
+    document.getElementById("orders-table").innerHTML = rows || tableEmpty(3, query ? "No Job Order matches this search." : "No active job orders recorded.");
+    renderJobOrderSearchSummary("job-order-search-summary", jobs, query, "active");
+    renderJobOrderPagination("job-order-pagination", activeJobOrderPage, pageCount, jobs.length, "job-order-page", Boolean(query));
+    renderRepairJobOrders();
+    return;
+  }
+
+  if (page === "completed") {
+    const query = jobOrderSearchQuery("completed-job-order-search");
+    const jobs = query
+      ? searchedJobOrderFamilies(query)
+      : groupedJobOrders(isCompletedOrder, "completed");
+    const pageCount = Math.max(1, Math.ceil(jobs.length / jobOrderPageSize));
+    completedJobOrderPage = Math.min(completedJobOrderPage, pageCount);
+    const visible = query ? jobs : jobs.slice((completedJobOrderPage - 1) * jobOrderPageSize, completedJobOrderPage * jobOrderPageSize);
+    const rows = query ? jobOrderFamilySearchRows(visible) : visible.map(orderTableRow).join("");
+    document.getElementById("completed-orders-table").innerHTML = rows || tableEmpty(3, query ? "No Job Order matches this search." : "No completed job orders recorded.");
+    renderJobOrderSearchSummary("completed-job-order-search-summary", jobs, query, "completed");
+    renderJobOrderPagination("completed-job-order-pagination", completedJobOrderPage, pageCount, jobs.length, "completed-job-order-page", Boolean(query));
+    return;
+  }
+
+  if (page === "customer") {
+    const query = jobOrderSearchQuery("customer-job-order-search");
+    const jobs = customerOrderJobCards(query);
+    const pageCount = Math.max(1, Math.ceil(jobs.length / jobOrderPageSize));
+    customerJobOrderPage = Math.min(customerJobOrderPage, pageCount);
+    const visible = query ? jobs : jobs.slice((customerJobOrderPage - 1) * jobOrderPageSize, customerJobOrderPage * jobOrderPageSize);
+    const rows = visible.map((job) => orderTableRow(job, {
+      customerOrder: true,
+      customerDueClass: customerOrderDueClass(job.dueDate),
+    })).join("");
+    document.getElementById("customer-orders-table").innerHTML = rows || tableEmpty(3, query ? "No Customer Order Job Card matches this search." : "No pending customer Job Cards recorded.");
+    renderCustomerOrderDepartmentView(query);
+    renderCustomerJobOrderSummary(jobs, query);
+    renderJobOrderPagination("customer-job-order-pagination", customerJobOrderPage, pageCount, jobs.length, "customer-job-order-page", Boolean(query) || customerJobOrderViewMode === "department");
+  }
 }
 
 function renderCustomerOrderDepartmentView(query = "") {
