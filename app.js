@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v805";
+const APP_VERSION = "v806";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -1373,6 +1373,7 @@ document.getElementById("order-form").addEventListener("submit", async (event) =
       pieceIndex: Number(item.pieceIndex || 1),
       targetWeight: 0,
       remarks: item.remarks,
+      orderReceivedDate: productionLocalIsoDate(),
       orderDate: data.orderDate,
       productionDays: Number(data.productionDays),
       dueDate: data.dueDate,
@@ -2179,6 +2180,7 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
     itemNarration: fittingAccessoriesOrder?.itemNarration || "",
     finalDestination: fittingAccessoriesIssue ? "Chain Fitting Department" : "",
   };
+  startGoldIssueProductionTracking(issuedLot, selectedOrders, issuedWeight);
   const sourceCompositionText = nonGoldBreakdownText(issueComposition.nonGoldBreakdown);
   const productionReference = `${lotNumber} for ${data.jobNumber} issued from ${issueSourceName} to ${karigar.name}; ${issueSourceDetail}; Gold Issue ${gram(issuedWeight)} - Embedded Non-Gold ${gram(issueComposition.totalEmbeddedNonGoldWeight)} = Net Wt ${gram(netMetalIssuedWeight)}${sourceCompositionText ? `; Associated ${sourceCompositionText}` : ""}; Balance ${gram(balanceAfterIssue)}`;
   const safeItemsBeforeTransaction = structuredClone(state.safeItems || []);
@@ -16213,6 +16215,7 @@ function ensureSafeIssueProductionLot({
     createdFromSafeIssue: true,
     issueSafeItemsBefore: (sourceSafeItemsBefore || []).map((entry) => structuredClone(entry)),
   };
+  startGoldIssueProductionTracking(createdLot, orders, issuedGrossWeight);
   state.lots.unshift(createdLot);
   state.ledger.unshift({
     id: crypto.randomUUID(),
@@ -28427,7 +28430,6 @@ function prepareJobPrintLayout(rootDocument = document, mode = "job") {
 }
 
 function prepareJobBagStoneLayouts(rootDocument = document) {
-  const spaceClasses = ["stone-space-compact", "stone-space-dense", "stone-space-ultra"];
   const fitClasses = ["stone-density-compact", "stone-density-dense", "stone-density-ultra"];
   const cards = Array.from(rootDocument.querySelectorAll(".print-job-item"));
   let fittedCards = 0;
@@ -28437,7 +28439,6 @@ function prepareJobBagStoneLayouts(rootDocument = document) {
     const section = card.querySelector(".print-stone-section");
     const barcode = card.querySelector(".print-barcode");
     if (!details) return;
-    card.classList.remove(...spaceClasses);
     card.classList.remove(...fitClasses);
     detailPanels.forEach((panel) => panel.classList.remove(...fitClasses));
     details.dataset.stoneFit = "normal";
@@ -28453,16 +28454,6 @@ function prepareJobBagStoneLayouts(rootDocument = document) {
       return detailsRect.height > 0 && detailsRect.bottom <= lowerBoundary + 1;
     };
     if (!fits()) {
-      for (const spaceClass of spaceClasses) {
-        card.classList.remove(...spaceClasses);
-        card.classList.add(spaceClass);
-        details.dataset.stoneFit = `full-size-${spaceClass.replace("stone-space-", "")}`;
-        card.getBoundingClientRect();
-        if (fits()) break;
-      }
-    }
-    if (!fits()) {
-      card.classList.remove(...spaceClasses);
       for (const fitClass of fitClasses) {
         card.classList.remove(...fitClasses);
         detailPanels.forEach((panel) => panel.classList.remove(...fitClasses));
@@ -29022,10 +29013,9 @@ function transferBagItemRow(item, index) {
 }
 
 async function jobOrderPrintHtml(order, orders, options = {}) {
-  const printableItems = await Promise.all(orders.map(async (item) => {
-    const design = findById("designs", item.designId);
-    const designImages = await getJobBagDesignImages(design);
-    return { item, design, ...designImages };
+  const printableItems = orders.map((item) => ({
+    item,
+    design: findById("designs", item.designId),
   }));
   const groupedItems = groupBagPrintItems(printableItems);
   const selectedGroups = options.onlyOrderId
@@ -29033,17 +29023,11 @@ async function jobOrderPrintHtml(order, orders, options = {}) {
     : groupedItems;
   const printableGroups = selectedGroups.length ? selectedGroups : groupedItems;
   const itemsPerPage = Number(options.itemsPerPage || 4);
-  const printPanels = printableGroups.flatMap((entry) => [
-    { type: "job-bag", entry },
-    { type: "main-image", entry },
-  ]);
   return `
     <div class="print-items">
-      ${chunkPrintItems(printPanels, itemsPerPage).map((pageItems) => `
+      ${chunkPrintItems(printableGroups, itemsPerPage).map((pageItems) => `
         <section class="print-page">
-          ${pageItems.map((panel) => panel.type === "main-image"
-            ? printJobMainImagePageHtml(order, panel.entry)
-            : printJobItemHtml(order, panel.entry)).join("")}
+          ${pageItems.map((entry) => printJobItemHtml(order, entry)).join("")}
         </section>
       `).join("")}
     </div>
@@ -29407,7 +29391,7 @@ function printJobBagRemarkHtml(remark = "") {
 function printJobItemHtml(job, entry) {
   const bagItems = entry.items || [entry.item].filter(Boolean);
   const order = combinedBagPrintItem(bagItems);
-  const { design, currentImageData } = entry;
+  const { design } = entry;
   const designName = printJobBagDesignName(order, design, bagItems);
   const jobNumber = job.jobNumber || job.productionNo || job.number;
   const lotNumbers = [...new Set(lotsForJobOrders(bagItems).map((lot) => lot.number).filter(Boolean))];
@@ -29431,9 +29415,6 @@ function printJobItemHtml(job, entry) {
         </div>
       </div>
       <div class="print-card-body">
-        <div class="print-design-image">
-          ${currentImageData ? `<img src="${escapeHtml(currentImageData)}" alt="${escapeHtml(`${designName} current image`)}">` : "<span>No Current Image</span>"}
-        </div>
         <div class="print-job-details">
           <div class="print-detail-grid">
             <span class="print-wide print-customer-box"><b>Customer</b>${escapeHtml(customerName || "-")}<small>${escapeHtml(manufacturingOrderTypeLabel(customerName))} / To ${escapeHtml(manufacturingOfficeDestinationLabel(customerName))}</small></span>
@@ -29456,18 +29437,24 @@ function printJobItemHtml(job, entry) {
         </div>
       </div>
       <div class="print-barcode ${barcodeValues.length > 1 ? "combined" : ""} ${barcodeValues.length > 2 ? "barcode-many" : ""}">
-        ${barcodeValues.map((barcode) => `
-          <div class="barcode-box">
-            ${barcode.label ? `<b>${escapeHtml(barcode.label)}</b>` : ""}
-            <div class="print-code-pair print-qr-only">
-              ${qrCodeHtml(itemBarcodePayload(barcode.order || findOrderByBarcode(barcode.value) || {}), {
-                raw: true,
-                label: false,
-                labelText: barcode.value,
-              })}
+        ${barcodeValues.map((barcode) => {
+          const prNumber = barcode.order?.productionNo || barcode.order?.number || barcode.value || "-";
+          return `
+            <div class="barcode-box">
+              ${barcode.label ? `<b>${escapeHtml(barcode.label)}</b>` : ""}
+              <div class="print-qr-entry">
+                <div class="print-code-pair print-qr-only">
+                  ${qrCodeHtml(itemBarcodePayload(barcode.order || findOrderByBarcode(barcode.value) || {}), {
+                    raw: true,
+                    label: false,
+                    labelText: barcode.value,
+                  })}
+                </div>
+                <strong class="print-qr-pr-number">${escapeHtml(prNumber)}</strong>
+              </div>
             </div>
-          </div>
-        `).join("")}
+          `;
+        }).join("")}
       </div>
     </article>
   `;
@@ -30577,6 +30564,7 @@ function orderCurrentLotStatusHtml(jobOrders = [], lots = []) {
   const activeCount = Math.max(jobOrders.length - pendingCount - completedCount, 0);
   const currentStage = jobCurrentStage(jobOrders);
   const deliveryText = jobOrderDeliverySummary(jobOrders);
+  const productionTracking = jobProductionTrackingSummary(jobOrders, lots);
   if (!currentLot && weightSummary.policyActive) {
     return `
       <article class="order-current-card order-current-card-main">
@@ -30613,6 +30601,7 @@ function orderCurrentLotStatusHtml(jobOrders = [], lots = []) {
         <strong>Gold Not Issued</strong>
         <small>${pendingCount} pending item${pendingCount === 1 ? "" : "s"} / ${deliveryText || "No delivery balance"}</small>
       </article>
+      ${productionTrackingStatusCardsHtml(productionTracking)}
       <article class="order-current-card">
         <span>Next Step</span>
         <strong>Issue Gold</strong>
@@ -30632,6 +30621,7 @@ function orderCurrentLotStatusHtml(jobOrders = [], lots = []) {
     <article class="order-current-card order-current-dept-card">
       ${currentDepartmentBadgeHtml(currentLot)}
     </article>
+    ${productionTrackingStatusCardsHtml(productionTracking)}
     <article class="order-current-card">
       <span>Stages Completed</span>
       <strong>${completedStages.length}</strong>
@@ -41456,6 +41446,7 @@ function orderTableRow(job, options = {}) {
   const completedBillSummary = isCompletedJob(job)
     ? completedJobBillSummaryHtml(completedJobBillSummary(job))
     : "";
+  const productionTarget = isCompletedJob(job) ? "" : productionTargetBadgeHtml(job.orders);
   const familyRole = options.familyRole
     ? `<span class="job-badge job-family-role ${options.familyRole === "Main Job" ? "main" : "split"}">${escapeHtml(options.familyRole)}</span>`
     : "";
@@ -41481,6 +41472,7 @@ function orderTableRow(job, options = {}) {
             ${completion}
             ${urgency}
             <span class="job-badge stage">${escapeHtml(job.currentStage)}</span>
+            ${productionTarget}
             ${delivery}
           </div>
         </div>

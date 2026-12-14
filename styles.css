@@ -3705,6 +3705,24 @@ form.active-operation-page,
   border: 1px solid #fecaca;
 }
 
+.job-badge.production-target.waiting {
+  background: #eef6ff;
+  color: #155b91;
+  border: 1px solid #b8d9f2;
+}
+
+.job-badge.production-target.active {
+  background: #e8f7ee;
+  color: #126c42;
+  border: 1px solid #a8ddbd;
+}
+
+.job-badge.production-target.complete {
+  background: #eef2f8;
+  color: #4b5d70;
+  border: 1px solid #cbd5df;
+}
+
 .repair-job-board {
   display: grid;
   gap: 12px;
@@ -8750,6 +8768,21 @@ dialog::backdrop {
   border-color: #b7dfd8;
 }
 
+.order-current-card.production-target-card.active {
+  background: #effaf4;
+  border-color: #a8ddbd;
+}
+
+.order-current-card.production-target-card.overdue {
+  background: #fff1f1;
+  border-color: #f0b4b4;
+}
+
+.order-current-card.production-target-card.complete {
+  background: #f3f6f9;
+  border-color: #cbd5df;
+}
+
 .order-current-dept-card {
   padding: 0;
   border: 0;
@@ -10620,10 +10653,7 @@ body.measuring-transfer-bag .global-print-area {
 }
 
 .print-card-body {
-  display: grid;
-  grid-template-columns: 46.5mm minmax(0, 1fr);
-  gap: 5px;
-  align-items: start;
+  display: block;
   min-height: 0;
 }
 
@@ -10664,6 +10694,7 @@ body.measuring-transfer-bag .global-print-area {
   display: grid;
   gap: 3px;
   align-self: start;
+  width: 100%;
 }
 
 .print-detail-grid {
@@ -11162,6 +11193,32 @@ body.measuring-transfer-bag .global-print-area {
   font-size: 9px;
   line-height: 1;
   color: #111827;
+}
+
+.print-qr-entry {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
+  gap: 2mm;
+  min-width: 0;
+  width: 100%;
+}
+
+.print-qr-pr-number {
+  color: #111827;
+  font-size: 10px;
+  font-weight: 950;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.print-barcode.combined .print-qr-entry {
+  gap: 1mm;
+}
+
+.print-barcode.combined.barcode-many .print-qr-pr-number {
+  font-size: 8px;
 }
 
 .print-barcode.combined {
