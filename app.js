@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v807";
+const APP_VERSION = "v808";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -4717,12 +4717,23 @@ document.getElementById("close-barcode-generator").addEventListener("click", () 
 document.getElementById("print-generated-barcode").addEventListener("click", printGeneratedBarcode);
 
 document.getElementById("print-order").addEventListener("click", () => {
-  printOpenJobOrder("job");
+  openJobBagPrintOptions("job");
 });
 
 document.getElementById("print-order-a6").addEventListener("click", () => {
-  printOpenJobOrder("single");
+  openJobBagPrintOptions("single");
 });
+
+document.getElementById("close-job-bag-print-options")?.addEventListener("click", () => {
+  document.getElementById("job-bag-print-options-dialog")?.close();
+});
+
+document.getElementById("cancel-job-bag-print-options")?.addEventListener("click", () => {
+  document.getElementById("job-bag-print-options-dialog")?.close();
+});
+
+document.getElementById("job-bag-print-options-form")?.addEventListener("change", updateJobBagPrintOptionsSummary);
+document.getElementById("job-bag-print-options-form")?.addEventListener("submit", submitJobBagPrintOptions);
 
 document.getElementById("print-transfer-bag").addEventListener("click", printOpenJobTransferBag);
 
@@ -26846,12 +26857,54 @@ function printSizeDetailHtml(order) {
   return "";
 }
 
-async function printOpenJobOrder(mode = "job") {
+function openJobBagPrintOptions(mode = "job") {
+  const orderId = document.getElementById("update-order-form").orderId.value;
+  const order = findById("orders", orderId);
+  if (!order) return;
+  const dialog = document.getElementById("job-bag-print-options-dialog");
+  const form = document.getElementById("job-bag-print-options-form");
+  if (!dialog || !form) return;
+  form.elements.paperSize.value = mode === "single" ? "single" : "job";
+  form.elements.contentMode.value = "bag";
+  updateJobBagPrintOptionsSummary();
+  dialog.showModal();
+}
+
+function updateJobBagPrintOptionsSummary() {
+  const form = document.getElementById("job-bag-print-options-form");
+  const summary = document.getElementById("job-bag-print-options-summary");
+  if (!form || !summary) return;
+  const paperLabel = form.elements.paperSize.value === "single"
+    ? "A6, one print panel per page"
+    : "A4, four print panels per page";
+  const contentLabels = {
+    bag: "Job Bag only",
+    image: "Design Image only",
+    both: "Job Bag and Design Image",
+  };
+  summary.textContent = (contentLabels[form.elements.contentMode.value] || contentLabels.bag) + " | " + paperLabel;
+}
+
+async function submitJobBagPrintOptions(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const mode = form.elements.paperSize.value === "single" ? "single" : "job";
+  const contentMode = ["bag", "image", "both"].includes(form.elements.contentMode.value)
+    ? form.elements.contentMode.value
+    : "bag";
+  document.getElementById("job-bag-print-options-dialog")?.close();
+  await printOpenJobOrder(mode, { contentMode });
+}
+
+async function printOpenJobOrder(mode = "job", options = {}) {
   const orderId = document.getElementById("update-order-form").orderId.value;
   const order = findById("orders", orderId);
   if (!order) return;
   const jobOrders = getJobOrders(order);
-  startJobPrint(await jobOrderPrintHtml(order, jobOrders, { itemsPerPage: mode === "single" ? 1 : 4 }), mode);
+  startJobPrint(await jobOrderPrintHtml(order, jobOrders, {
+    itemsPerPage: mode === "single" ? 1 : 4,
+    contentMode: options.contentMode || "bag",
+  }), mode);
 }
 
 async function printOpenJobTransferBag() {
@@ -29080,11 +29133,30 @@ async function jobOrderPrintHtml(order, orders, options = {}) {
     : groupedItems;
   const printableGroups = selectedGroups.length ? selectedGroups : groupedItems;
   const itemsPerPage = Number(options.itemsPerPage || 4);
+  const contentMode = ["bag", "image", "both"].includes(options.contentMode)
+    ? options.contentMode
+    : "bag";
+  const groupsWithImages = contentMode === "bag"
+    ? printableGroups
+    : await Promise.all(printableGroups.map(async (entry) => ({
+        ...entry,
+        ...await getJobBagDesignImages(entry.design),
+      })));
+  const printPanels = contentMode === "image"
+    ? groupsWithImages.map((entry) => ({ type: "main-image", entry }))
+    : contentMode === "both"
+      ? groupsWithImages.flatMap((entry) => [
+          { type: "job-bag", entry },
+          { type: "main-image", entry },
+        ])
+      : groupsWithImages.map((entry) => ({ type: "job-bag", entry }));
   return `
     <div class="print-items">
-      ${chunkPrintItems(printableGroups, itemsPerPage).map((pageItems) => `
+      ${chunkPrintItems(printPanels, itemsPerPage).map((pageItems) => `
         <section class="print-page">
-          ${pageItems.map((entry) => printJobItemHtml(order, entry)).join("")}
+          ${pageItems.map((panel) => panel.type === "main-image"
+            ? printJobMainImagePageHtml(order, panel.entry)
+            : printJobItemHtml(order, panel.entry)).join("")}
         </section>
       `).join("")}
     </div>

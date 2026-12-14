@@ -25392,3 +25392,113 @@ body:not(.printing-order):not(.printing-single-item):not(.printing-bill):not(.pr
     flex: 1;
   }
 }
+#job-bag-print-options-dialog .job-bag-print-options-card {
+  width: min(760px, calc(100vw - 28px));
+  max-height: min(760px, calc(100vh - 28px));
+  overflow-y: auto;
+  padding: 22px;
+}
+
+.job-bag-print-kicker {
+  display: inline-flex;
+  margin-bottom: 5px;
+  color: #075985;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.job-bag-print-choice-group {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.job-bag-print-choice-group legend {
+  margin-bottom: 8px;
+  color: #0c4a6e;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.job-bag-print-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.job-bag-print-paper-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.job-bag-print-choice-grid label {
+  position: relative;
+  display: flex;
+  min-height: 82px;
+  padding: 14px;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  background: #f8fcff;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.job-bag-print-choice-grid label:hover {
+  border-color: #38bdf8;
+  background: #f0f9ff;
+}
+
+.job-bag-print-choice-grid label:has(input:checked) {
+  border-color: #0284c7;
+  background: #e0f2fe;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.12);
+}
+
+.job-bag-print-choice-grid input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.job-bag-print-choice-grid span {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.job-bag-print-choice-grid strong {
+  color: #0c4a6e;
+  font-size: 0.96rem;
+}
+
+.job-bag-print-choice-grid small {
+  color: #475569;
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.job-bag-print-options-summary {
+  margin-top: 16px;
+  padding: 11px 13px;
+  border-left: 4px solid #0ea5e9;
+  background: #f0f9ff;
+  color: #0c4a6e;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+@media (max-width: 680px) {
+  .job-bag-print-choice-grid,
+  .job-bag-print-paper-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .job-bag-print-choice-grid label {
+    min-height: 66px;
+  }
+}

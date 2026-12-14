@@ -7,8 +7,8 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>KHUSHALI JEWELLS MANUFACTURING</title>
-  <link rel="stylesheet" href="styles.css?v=807.1">
-  <link rel="stylesheet" href="design-trace-master-v806.css?v=807.1">
+  <link rel="stylesheet" href="styles.css?v=808.1">
+  <link rel="stylesheet" href="design-trace-master-v806.css?v=808.1">
   <link rel="stylesheet" href="pr-audit-log-v778.css?v=788">
   <link rel="stylesheet" href="department-holdings-v615.css?v=629">
   <link rel="stylesheet" href="setting-master-tiles-v617.css?v=671">
@@ -22,7 +22,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v807</small>
+        <small class="app-version-badge">App v808</small>
           </div>
         </div>
         <label>User
@@ -140,7 +140,7 @@
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-          <span class="app-version-badge">App v807</span>
+          <span class="app-version-badge">App v808</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -4439,6 +4439,54 @@
       </div>
     </dialog>
 
+    <dialog id="job-bag-print-options-dialog" aria-labelledby="job-bag-print-options-title">
+      <form id="job-bag-print-options-form" class="dialog-card job-bag-print-options-card">
+        <div class="dialog-header">
+          <div>
+            <span class="job-bag-print-kicker">Job Bag Printing</span>
+            <h2 id="job-bag-print-options-title">Choose What To Print</h2>
+            <p class="dialog-note">Select the paper size and the content required for this print.</p>
+          </div>
+          <button class="ghost-button" type="button" id="close-job-bag-print-options">Close</button>
+        </div>
+        <fieldset class="job-bag-print-choice-group">
+          <legend>Paper Size</legend>
+          <div class="job-bag-print-choice-grid job-bag-print-paper-grid">
+            <label>
+              <input type="radio" name="paperSize" value="job" checked>
+              <span><strong>A4</strong><small>4 print panels per page</small></span>
+            </label>
+            <label>
+              <input type="radio" name="paperSize" value="single">
+              <span><strong>A6</strong><small>1 print panel per page</small></span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="job-bag-print-choice-group">
+          <legend>Print Content</legend>
+          <div class="job-bag-print-choice-grid">
+            <label>
+              <input type="radio" name="contentMode" value="bag" checked>
+              <span><strong>Job Bag Only</strong><small>Job and stone details</small></span>
+            </label>
+            <label>
+              <input type="radio" name="contentMode" value="image">
+              <span><strong>Design Image Only</strong><small>Full design image page</small></span>
+            </label>
+            <label>
+              <input type="radio" name="contentMode" value="both">
+              <span><strong>Both</strong><small>Job bag followed by design image</small></span>
+            </label>
+          </div>
+        </fieldset>
+        <div id="job-bag-print-options-summary" class="job-bag-print-options-summary" aria-live="polite"></div>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" id="cancel-job-bag-print-options">Cancel</button>
+          <button type="submit">Prepare Print</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="mobile-print-dialog" aria-labelledby="mobile-print-title">
       <div class="dialog-card mobile-print-dialog-card">
         <span class="mobile-print-kicker">Mobile Print Ready</span>
@@ -4466,8 +4514,8 @@
   <script src="non-gold-issue-v705.js?v=713"></script>
   <script src="ledger-reconciliation-v687.js?v=687"></script>
     <script src="job-card-lot-merge-v716.js?v=716"></script>
-  <script src="production-tracking-v807.js?v=807.2"></script>
-  <script src="app.js?v=807.1"></script>
+  <script src="production-tracking-v808.js?v=808.1"></script>
+  <script src="app.js?v=808.1"></script>
   <script src="office-reference-bills-v715.js?v=766"></script>
   <script src="sequential-numbering-v714.js?v=745"></script>
   <script src="setting-split-v611.js?v=611"></script>
@@ -4482,10 +4530,10 @@
   <script src="diamond-billing-v753.js?v=766"></script>
   <script src="pr-audit-log-v778.js?v=788"></script>
   <script src="owner-daily-customer-report-v796.js?v=799"></script>
-  <script src="design-trace-master-v807.js?v=807.2"></script>
+  <script src="design-trace-master-v808.js?v=808.1"></script>
   <script>
     (() => {
-      const expectedBuild = 807;
+      const expectedBuild = 808;
       const repairKey = "kjm-erp-mixed-build-reload";
       const appBuild = Number(window.__KJM_ERP_BUILD__ || 0);
       const categoryBuild = Number(window.__KJM_CATEGORY_MASTER_BUILD__ || 0);
