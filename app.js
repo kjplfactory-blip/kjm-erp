@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v811";
+const APP_VERSION = "v812";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -2096,7 +2096,7 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
   const data = getFormData(event.target);
   const karigar = findById("karigars", data.karigarId);
   let selectedOrders = state.orders.filter((order) =>
-    (order.jobNumber || order.productionNo || order.number) === data.jobNumber && orderEligibleForMetalIssue(order)
+    (order.jobNumber || order.productionNo || order.number) === data.jobNumber && order.status === "Pending"
   );
   const metalPurity = karatLogicPurity(data.metalPurity || selectedOrders[0]?.purity || "18K");
   const issuedWeight = Number(data.issuedWeight);
@@ -2224,7 +2224,6 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
     itemNarration: fittingAccessoriesOrder?.itemNarration || "",
     finalDestination: fittingAccessoriesIssue ? "Chain Fitting Department" : "",
   };
-  startGoldIssueProductionTracking(issuedLot, selectedOrders, issuedWeight);
   const sourceCompositionText = nonGoldBreakdownText(issueComposition.nonGoldBreakdown);
   const productionReference = `${lotNumber} for ${data.jobNumber} issued from ${issueSourceName} to ${karigar.name}; ${issueSourceDetail}; Gold Issue ${gram(issuedWeight)} - Embedded Non-Gold ${gram(issueComposition.totalEmbeddedNonGoldWeight)} = Net Wt ${gram(netMetalIssuedWeight)}${sourceCompositionText ? `; Associated ${sourceCompositionText}` : ""}; Balance ${gram(balanceAfterIssue)}`;
 
@@ -25985,14 +25984,14 @@ function refreshProductionStoneRowOptions(row) {
   const selectedType = typeSelect?.value || "";
   const selectedShape = shapeSelect?.value || "";
   const selectedSize = sizeSelect?.value || "";
-  setSelectOptions(typeSelect, stoneOptionValues("stoneType", state.stones), "Select Type", selectedType);
+  setLibrarySelectOptions(typeSelect, stoneOptionValues("stoneType", state.stones), "Select Type", selectedType);
   if (!typeSelect.value && [...typeSelect.options].some((option) => option.value === "SW")) typeSelect.value = "SW";
   const shapeSource = typeSelect.value
     ? state.stones.filter((stone) => stone.stoneType === typeSelect.value)
     : state.stones;
-  setSelectOptions(shapeSelect, stoneOptionValues("shape", shapeSource), "Select Shape", selectedShape);
+  setLibrarySelectOptions(shapeSelect, stoneOptionValues("shape", shapeSource), "Select Shape", selectedShape);
   const sizeSource = shapeSource.filter((stone) => !shapeSelect.value || stone.shape === shapeSelect.value);
-  setSelectOptions(sizeSelect, stoneOptionValues("size", sizeSource), "Select Size", selectedSize);
+  setLibrarySelectOptions(sizeSelect, stoneOptionValues("size", sizeSource), "Select Size", selectedSize);
 }
 
 function handleProductionStoneRowChange(event) {
@@ -31707,7 +31706,7 @@ function updateIssueMetalSummary() {
   const jobNumber = form.jobNumber.value;
   const grossIssue = Number(form.issuedWeight.value || 0);
   const selectedOrders = state.orders.filter((order) =>
-    (order.jobNumber || order.productionNo || order.number) === jobNumber && orderEligibleForMetalIssue(order)
+    (order.jobNumber || order.productionNo || order.number) === jobNumber && order.status === "Pending"
   );
   const stoneAdjustmentMode = normalizeIssueGoldStoneAdjustmentMode(form.stoneAdjustmentMode?.value);
   const stonePlan = issueGoldStoneAdjustmentPlan(selectedOrders, stoneAdjustmentMode);
@@ -31738,7 +31737,7 @@ function applyIssuePurityFromJob() {
   const form = document.getElementById("production-form");
   if (!form?.jobNumber?.value) return;
   const selectedOrders = state.orders.filter((order) =>
-    (order.jobNumber || order.productionNo || order.number) === form.jobNumber.value && orderEligibleForMetalIssue(order)
+    (order.jobNumber || order.productionNo || order.number) === form.jobNumber.value && order.status === "Pending"
   );
   const purities = [...new Set(selectedOrders.map((order) => order.purity).filter(Boolean))];
   if (purities.length) form.metalPurity.value = purities[0];
@@ -31778,7 +31777,7 @@ function safeItemLinkedJobReference(item = {}) {
 function safeItemEligibleForJobCardMetal(item = {}) {
   // List every physical gold-bearing holding. Net-gold sufficiency is checked
   // against the entered GW and stone adjustment at submit time.
-  if (!item || item.status === "Out" || safeItemAvailableGrossWeight(item) <= 0.0005) return false;
+  if (!item || item.status === "Out" || safeItemAvailableWeight(item) <= 0.0005) return false;
   const kind = safeItemKind(item);
   if (["wastage", "ghiss", "non-gold"].includes(kind)) return false;
   if (isPlainRodSafeStock(item)) return false;
@@ -36404,13 +36403,13 @@ function renderStoneFormOptions() {
   const selectedType = form.stoneType.value;
   const selectedShape = form.shape.value;
   const selectedSize = form.size.value;
-  setSelectOptions(form.stoneType, stoneOptionValues("stoneType", state.stones), "Select Type", selectedType);
+  setLibrarySelectOptions(form.stoneType, stoneOptionValues("stoneType", state.stones), "Select Type", selectedType);
   const shapeSource = form.stoneType.value
     ? state.stones.filter((stone) => stone.stoneType === form.stoneType.value)
     : state.stones;
-  setSelectOptions(form.shape, stoneOptionValues("shape", shapeSource), "Select Shape", selectedShape);
+  setLibrarySelectOptions(form.shape, stoneOptionValues("shape", shapeSource), "Select Shape", selectedShape);
   const sizeSource = shapeSource.filter((stone) => !form.shape.value || stone.shape === form.shape.value);
-  setSelectOptions(form.size, stoneOptionValues("size", sizeSource), "Select Size", selectedSize);
+  setLibrarySelectOptions(form.size, stoneOptionValues("size", sizeSource), "Select Size", selectedSize);
 }
 
 function addStoneDropdownOption(field) {
@@ -36471,16 +36470,16 @@ function renderStoneLookupOptions() {
   const selectedType = typeSelect.value || (typeValues.includes("SW") ? "SW" : "");
   const selectedShape = shapeSelect.value;
   const selectedSize = sizeSelect.value;
-  setSelectOptions(typeSelect, typeValues, "All Type", selectedType);
+  setLibrarySelectOptions(typeSelect, typeValues, "All Type", selectedType);
   const shapeSource = selectedType
     ? state.stones.filter((stone) => stone.stoneType === selectedType)
     : state.stones;
-  setSelectOptions(shapeSelect, stoneOptionValues("shape", shapeSource), "All Shape", selectedShape);
+  setLibrarySelectOptions(shapeSelect, stoneOptionValues("shape", shapeSource), "All Shape", selectedShape);
   const sizeSource = shapeSource.filter((stone) => !shapeSelect.value || stone.shape === shapeSelect.value);
-  setSelectOptions(sizeSelect, stoneOptionValues("size", sizeSource), "All Size", selectedSize);
+  setLibrarySelectOptions(sizeSelect, stoneOptionValues("size", sizeSource), "All Size", selectedSize);
 }
 
-function setSelectOptions(select, values, label, selected) {
+function setLibrarySelectOptions(select, values, label, selected) {
   const optionValues = selected && !values.includes(selected) ? [...values, selected] : values;
   select.innerHTML = `<option value="">${label}</option>` + values
     .map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`)
@@ -36683,19 +36682,19 @@ function renderMotiFormOptions() {
   const selectedType = form.motiType.value;
   const selectedShape = form.shape.value;
   const selectedSize = form.size.value;
-  setSelectOptions(form.motiType, motiOptionValues(materialType === "black-beads" ? "bbType" : "motiType", sourceRecords), materialType === "black-beads" ? "Select BB Type" : "Select Moti Type", selectedType);
+  setLibrarySelectOptions(form.motiType, motiOptionValues(materialType === "black-beads" ? "bbType" : "motiType", sourceRecords), materialType === "black-beads" ? "Select BB Type" : "Select Moti Type", selectedType);
   updateMotiLibraryModeUi();
   if (materialType === "black-beads") {
-    setSelectOptions(form.shape, [], "Not Applicable", "");
-    setSelectOptions(form.size, [], "Not Applicable", "");
+    setLibrarySelectOptions(form.shape, [], "Not Applicable", "");
+    setLibrarySelectOptions(form.size, [], "Not Applicable", "");
     return;
   }
   const shapeSource = form.motiType.value
     ? sourceRecords.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(form.motiType.value))
     : sourceRecords;
-  setSelectOptions(form.shape, motiOptionValues("shape", shapeSource), "Select Shape", selectedShape);
+  setLibrarySelectOptions(form.shape, motiOptionValues("shape", shapeSource), "Select Shape", selectedShape);
   const sizeSource = shapeSource.filter((moti) => !form.shape.value || normalizeSearchText(moti.shape) === normalizeSearchText(form.shape.value));
-  setSelectOptions(form.size, motiOptionValues("size", sizeSource), "Select Size", selectedSize);
+  setLibrarySelectOptions(form.size, motiOptionValues("size", sizeSource), "Select Size", selectedSize);
 }
 
 function addMotiDropdownOption(field) {
@@ -36773,21 +36772,21 @@ function renderMotiLookupOptions() {
   const selectedType = typeSelect.value;
   const selectedShape = shapeSelect.value;
   const selectedSize = sizeSelect.value;
-  setSelectOptions(typeSelect, motiLibraryTypeOptions(sourceRecords, selectedMaterial), "All Type", selectedType);
+  setLibrarySelectOptions(typeSelect, motiLibraryTypeOptions(sourceRecords, selectedMaterial), "All Type", selectedType);
   const blackBeadsOnly = selectedMaterial === "black-beads";
   shapeSelect.disabled = blackBeadsOnly;
   sizeSelect.disabled = blackBeadsOnly;
   if (blackBeadsOnly) {
-    setSelectOptions(shapeSelect, [], "Not Applicable", "");
-    setSelectOptions(sizeSelect, [], "Not Applicable", "");
+    setLibrarySelectOptions(shapeSelect, [], "Not Applicable", "");
+    setLibrarySelectOptions(sizeSelect, [], "Not Applicable", "");
     return;
   }
   const shapeSource = typeSelect.value
     ? sourceRecords.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(typeSelect.value))
     : sourceRecords;
-  setSelectOptions(shapeSelect, motiOptionValues("shape", shapeSource), "All Shape", selectedShape);
+  setLibrarySelectOptions(shapeSelect, motiOptionValues("shape", shapeSource), "All Shape", selectedShape);
   const sizeSource = shapeSource.filter((moti) => !shapeSelect.value || normalizeSearchText(moti.shape) === normalizeSearchText(shapeSelect.value));
-  setSelectOptions(sizeSelect, motiOptionValues("size", sizeSource), "All Size", selectedSize);
+  setLibrarySelectOptions(sizeSelect, motiOptionValues("size", sizeSource), "All Size", selectedSize);
 }
 
 function renderMotiLookup() {
@@ -37045,8 +37044,8 @@ function renderSelects(view = activeViewId() || "dashboard") {
     }
 
     if (view === "production" && productionPage === "issue") {
-      // Mixed Job Cards remain available while any PR item is still pending.
-      const pendingJobs = performanceCachedValue("selectOptions:pendingJobs", pendingIssueMetalJobGroups);
+      // V802 workflow: issue metal only before the Job Card enters production.
+      const pendingJobs = performanceCachedValue("selectOptions:pendingJobs", () => groupedJobOrders().filter((job) => job.status === "Pending"));
       const orderOptions = performanceCachedValue("selectOptions:pendingJobsHtml", () => pendingJobs.map((job) => {
         const details = `${job.jobNumber} - ${job.customer || "-"} - ${job.orders.length} item${job.orders.length > 1 ? "s" : ""} - ${job.categories}`;
         return `<option value="${escapeHtml(job.jobNumber)}">${escapeHtml(details)}</option>`;
@@ -38955,13 +38954,13 @@ function renderDesignStoneEntryOptions() {
   const selectedType = form.entryStoneType.value;
   const selectedShape = form.entryStoneShape.value;
   const selectedSize = form.entryStoneSize.value;
-  setSelectOptions(form.entryStoneType, stoneOptionValues("stoneType", state.stones), "Select Type", selectedType);
+  setLibrarySelectOptions(form.entryStoneType, stoneOptionValues("stoneType", state.stones), "Select Type", selectedType);
   const shapeSource = form.entryStoneType.value
     ? state.stones.filter((stone) => stone.stoneType === form.entryStoneType.value)
     : state.stones;
-  setSelectOptions(form.entryStoneShape, stoneOptionValues("shape", shapeSource), "Select Shape", selectedShape);
+  setLibrarySelectOptions(form.entryStoneShape, stoneOptionValues("shape", shapeSource), "Select Shape", selectedShape);
   const sizeSource = shapeSource.filter((stone) => !form.entryStoneShape.value || stone.shape === form.entryStoneShape.value);
-  setSelectOptions(form.entryStoneSize, stoneOptionValues("size", sizeSource), "Select Size", selectedSize);
+  setLibrarySelectOptions(form.entryStoneSize, stoneOptionValues("size", sizeSource), "Select Size", selectedSize);
   updateDesignStoneEntryCodePreview();
 }
 
@@ -39049,13 +39048,13 @@ function renderDesignMotiEntryOptions() {
   const selectedType = form.entryMotiType.value;
   const selectedShape = form.entryMotiShape.value;
   const selectedSize = form.entryMotiSize.value;
-  setSelectOptions(form.entryMotiType, motiOptionValues("motiType", motiRecords), "Select Type", selectedType);
+  setLibrarySelectOptions(form.entryMotiType, motiOptionValues("motiType", motiRecords), "Select Type", selectedType);
   const shapeSource = form.entryMotiType.value
     ? motiRecords.filter((moti) => normalizeSearchText(moti.motiType) === normalizeSearchText(form.entryMotiType.value))
     : motiRecords;
-  setSelectOptions(form.entryMotiShape, motiOptionValues("shape", shapeSource), "Select Shape", selectedShape);
+  setLibrarySelectOptions(form.entryMotiShape, motiOptionValues("shape", shapeSource), "Select Shape", selectedShape);
   const sizeSource = shapeSource.filter((moti) => !form.entryMotiShape.value || normalizeSearchText(moti.shape) === normalizeSearchText(form.entryMotiShape.value));
-  setSelectOptions(form.entryMotiSize, motiOptionValues("size", sizeSource), "Select Size", selectedSize);
+  setLibrarySelectOptions(form.entryMotiSize, motiOptionValues("size", sizeSource), "Select Size", selectedSize);
   updateDesignMotiEntryCodePreview();
 }
 
@@ -54327,7 +54326,17 @@ function transferQcOkItemsToOffice() {
   lot.officeDestination = KJPL_OFFICE_VENDOR_NAME;
   markParentRepairItemsComplete(lot, bill);
   updateSavedBill(bill);
-  if (!saveBusinessState()) return;
+  const officeSaved = saveState({
+    alertOnFailure: true,
+    context: `${bill.billNo || lot.number} QC transfer to Office`,
+    changedStateKeys: ["orders", "lots", "bills", "factoryLedger"],
+    changedRecordIds: {
+      orders: getLotOrders(lot).map((order) => order.id),
+      lots: [lot.id, lot.parentLotId].filter(Boolean),
+      bills: [bill.id],
+    },
+  });
+  if (!officeSaved) return;
   render();
   openBill(lot.id);
 }

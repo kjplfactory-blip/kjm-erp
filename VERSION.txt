@@ -1,4 +1,19 @@
 KHUSHALI JEWELLS MANUFACTURING
+App version: v812
+Updated: 2026-12-15 IST
+
+V812 V802 GOLD ISSUE AND BILL QC OFFICE WORKFLOW RESTORE
+- Gold Issue again uses the proven v802 Pending Job Card selection and source eligibility rules.
+- Gold Issue summary, purity auto-selection, dropdown and final submission now follow the same v802 rule.
+- The extra post-v802 production tracking hook was removed from ordinary Gold Issue.
+- Bill QC OK transfer again follows the v802 Office state transition for every selected item.
+- QC transfer uses a focused local save for Orders, Lots, Bills and Factory Ledger instead of a complete ERP rollback pass.
+- Fixed the duplicate dropdown helper that left Issue Metal lists empty and could make the page unresponsive.
+- V811 copy-on-write Gold Issue, cached dropdowns, responsive saves and live-sync optimizations remain active.
+- Existing ERP data and Supabase records are unchanged. No SQL update is required.
+
+Previous release:
+KHUSHALI JEWELLS MANUFACTURING
 App version: v811
 Updated: 2026-12-15 IST
 

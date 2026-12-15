@@ -1,0 +1,16 @@
+KHUSHALI JEWELLS MANUFACTURING - ERP V812
+
+RESTORED FROM V802
+- Gold Issue Job Card selection, source eligibility, summary and purity rules.
+- Bill QC OK item transfer to KJPL Office.
+
+PERFORMANCE PRESERVED
+- V811 copy-on-write stock updates remain enabled.
+- Dropdown option caching remains enabled.
+- Stone/Moti library dropdowns use their own helper, preventing them from overriding the fast ERP dropdown renderer.
+- QC transfer saves only the affected business collections.
+- Live sync, changed-record recovery and background snapshots remain enabled.
+
+DATA SAFETY
+- Existing Job Cards, PR items, stock, Bills, Designs and transfer history are preserved.
+- No Supabase SQL file needs to be run for this update.
