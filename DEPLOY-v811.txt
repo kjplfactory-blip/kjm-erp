@@ -1,0 +1,15 @@
+DEPLOY ERP V811 TO THE EXISTING GITHUB REPOSITORY
+
+Upload every file and folder inside this v811 package. Keep the existing repository; do not create a new repository.
+
+Important files:
+- index.html
+- app.js
+- app-version.json
+- production-tracking-v811.js
+- department-holdings-v811.js
+- design-trace-master-v811.js
+- styles.css
+- all existing support scripts, images and SQL reference files
+
+No Supabase SQL change is required for v811.

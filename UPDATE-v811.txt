@@ -1,0 +1,23 @@
+KHUSHALI JEWELLS MANUFACTURING - ERP V811
+
+WHAT WAS REPAIRED
+- Empty Issue Metal Job Card dropdown.
+- Active In Production and Mixed Job Cards missing from Issue Metal.
+- Page Unresponsive messages while saving, moving Back, and receiving live-sync updates.
+- Expensive complete-state cloning during Gold Issue.
+- Fine Sheet and full browser backups interrupting normal button operations.
+- Repeated collection scans while multiple laptops synchronize changes.
+- Large browser-data restore and sync baseline creation blocking the first screen.
+- Universal Search index rebuild freezing every screen shortly after login.
+
+DATA SAFETY
+- Existing Job Cards, PR items, stock, Bills, Designs and transfer history are preserved.
+- Changed-record recovery journal and Supabase synchronization remain enabled.
+- Universal Search now prepares in small background batches and remains non-blocking.
+- No Supabase SQL file needs to be run for this update.
+
+AFTER UPLOAD
+1. Upload the complete v811 folder contents to the existing GitHub repository.
+2. Wait for GitHub Pages deployment to finish.
+3. Open the live ERP and confirm APP V811 on the login page.
+4. Use Refresh once on each already-open laptop. The version checker will then keep laptops current.

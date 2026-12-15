@@ -1,4 +1,22 @@
 KHUSHALI JEWELLS MANUFACTURING
+App version: v811
+Updated: 2026-12-15 IST
+
+V811 RESPONSIVE SAVES, LIVE SYNC AND ISSUE METAL REPAIR
+- Issue Metal now lists active unfinished Job Cards, including In Production and Mixed cards.
+- Issue Metal summary, purity selection and final save all use the same eligibility rule.
+- Gold Issue uses copy-on-write rollback instead of cloning complete Orders, Lots, Ledger and Shelf collections.
+- Saves compare only the specifically changed Job, Lot and Ledger records when those IDs are known.
+- Fine Sheet safety snapshots run during idle time instead of blocking ordinary Save and Back operations.
+- Full browser safety snapshots are spaced out and run only during a longer idle window.
+- Incoming live-sync records are applied with one indexed pass per collection and yield between reconciliation stages.
+- Job Order family calculations are cached until ERP data changes, improving repeated search and navigation.
+- Large browser-state normalization and sync baselines are prepared in yielding stages after the screen opens.
+- Universal Search is indexed in small background batches instead of freezing navigation after login.
+- Existing ERP data and Supabase records are unchanged. No SQL update is required.
+
+Previous release:
+KHUSHALI JEWELLS MANUFACTURING
 App version: v810
 Updated: 2026-12-15 IST
 
