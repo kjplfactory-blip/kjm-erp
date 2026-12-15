@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v809";
+const APP_VERSION = "v810";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -881,8 +881,9 @@ function refreshAfterDelete(overrides = {}) {
 }
 
 function saveDeletionAndRefresh(overrides = {}) {
-  saveState();
+  if (!saveBusinessState({ context: "Delete ERP record" })) return false;
   refreshAfterDelete(overrides);
+  return true;
 }
 
 function resetOperationPage(viewId) {
@@ -1578,7 +1579,7 @@ document.getElementById("design-form").addEventListener("submit", async (event) 
     }
     form.reset();
     resetDesignForm();
-    saveState();
+    if (!saveBusinessState()) return;
     render();
     showDesignCategoryInMaster(selectedCategory);
     const uploadResultText = existing
@@ -1647,7 +1648,7 @@ document.getElementById("stone-form").addEventListener("submit", (event) => {
     state.stones.unshift(stone);
   }
   resetStoneForm();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -1704,7 +1705,7 @@ document.getElementById("moti-form").addEventListener("submit", (event) => {
   if (existing) Object.assign(existing, moti);
   else state.motis.unshift(moti);
   resetMotiForm();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -1838,7 +1839,7 @@ document.getElementById("stone-entry-form").addEventListener("submit", async (ev
   }
   form.stoneChart.value = "";
   selectedStoneChartFiles = [];
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   await loadStoneEntry(design.id, currentStoneEntryItemKey());
   document.getElementById("stone-entry-summary").textContent = "Stone entry saved.";
@@ -2049,7 +2050,7 @@ document.getElementById("customer-form").addEventListener("submit", (event) => {
   }
   document.getElementById("customer-search").value = "";
   resetCustomerForm();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   if (existing) openOperationPage("customers", "master");
 });
@@ -2363,7 +2364,7 @@ document.getElementById("stock-form")?.addEventListener("submit", (event) => {
     sourceId: ledgerEntry.id,
   });
   event.target.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -2446,10 +2447,10 @@ document.getElementById("safe-item-form").addEventListener("submit", (event) => 
     }));
     savedSafeItem.nonGoldAuditEventId = auditEvents[0]?.id || "";
   }
+  if (!saveBusinessState({ context: "Add Safe Locker item" })) return;
   form.reset();
   updateSafeItemEntryMode(form);
   syncSafeEntryLockerWithFilter(document.getElementById("safe-locker-filter")?.value || "");
-  saveState();
   render();
 });
 
@@ -2493,7 +2494,7 @@ document.getElementById("metal-safe-form").addEventListener("submit", (event) =>
     sourceId: ledgerEntry.id,
   });
   event.target.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -2756,7 +2757,7 @@ document.getElementById("safe-issue-form").addEventListener("submit", (event) =>
   item.remarks = `${remainingGrossWeight > 0.0005 ? "Part issued" : "Issued"} to ${issueDestination}${issue.remarks ? ` / ${issue.remarks}` : ""}`;
   document.getElementById("safe-issue-dialog").close();
   form.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   refreshOpenDepartmentTransferHistory();
   const issueWeightSummary = issue.issuedNonGoldWeight > 0
@@ -2881,7 +2882,7 @@ document.getElementById("vendor-form").addEventListener("submit", (event) => {
     });
   }
   resetVendorForm();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -2928,7 +2929,7 @@ document.getElementById("factory-in-form").addEventListener("submit", (event) =>
   event.target.purity.value = "99.5%";
   event.target.wstgPercent.value = "0";
   updateFactoryRejectedMode(event.target);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -2969,7 +2970,7 @@ document.getElementById("factory-out-form").addEventListener("submit", async (ev
   event.target.purity.value = "99.5%";
   event.target.wstgPercent.value = "0";
   applyFactoryOutBillSelection("");
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -3170,9 +3171,9 @@ document.getElementById("melting-form").addEventListener("submit", (event) => {
   }
   syncMeltingIssueRecords(melting);
   if (melting.status === "Received") syncMeltingReceiveRecords(melting);
+  if (!saveBusinessState({ context: `${melting.batchName || "Melting / Casting"} issue` })) return;
   resetMeltingIssueForm();
   updateMeltingCalculation();
-  saveState();
   render();
   const batchType = meltingBatchType(melting);
   const actionText = existingMelting ? "UPDATED" : "SAVED AND ISSUED";
@@ -3233,8 +3234,8 @@ document.getElementById("melting-receive-form").addEventListener("submit", (even
   syncMeltingReceiveRecords(melting);
   syncCastingReceiveXrfIssue(melting, data);
   const fittingItemsCard = createFittingItemsCard ? syncCastingFittingItemsJobCard(melting) : null;
+  if (!saveBusinessState({ context: `${melting.batchName || "Melting / Casting"} receive` })) return;
   document.getElementById("melting-receive-dialog").close();
-  saveState();
   render();
   if (fittingItemsCard?.lot && fittingItemsCard?.order) {
     alert(`CASTING RECEIVE SAVED.\nFITTING ITEMS JOB CARD: ${fittingItemsCard.order.jobNumber}\nPRODUCTION NO: ${fittingItemsCard.order.productionNo}\nLOT: ${fittingItemsCard.lot.number}\nGW: ${gram(fittingItemsCard.lot.grossIssuedWeight)}\nWAX STONE: ${gram(fittingItemsCard.lot.waxStoneWeight)}`);
@@ -3333,7 +3334,7 @@ document.getElementById("xrf-form").addEventListener("submit", (event) => {
   if (!data.xrfId) state.xrfTests.unshift(entry);
   syncXrfReturnRecords(entry);
   resetXrfForm();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -3377,7 +3378,7 @@ document.getElementById("xrf-receive-form").addEventListener("submit", (event) =
   Object.assign(entry, updated);
   syncXrfReturnRecords(entry);
   document.getElementById("xrf-receive-dialog").close();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -3411,7 +3412,7 @@ document.getElementById("karigar-form").addEventListener("submit", (event) => {
   }
   event.target.reset();
   resetDepartmentForm();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -3444,7 +3445,7 @@ document.getElementById("complete-form").addEventListener("submit", (event) => {
   });
   document.getElementById("complete-dialog").close();
   event.target.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 });
 
@@ -3869,6 +3870,36 @@ function reconcileBillLotLinks(currentState = {}) {
   const bills = Array.isArray(currentState?.bills) ? currentState.bills : [];
   const lots = Array.isArray(currentState?.lots) ? currentState.lots : [];
   if (!bills.length || !lots.length) return currentState;
+
+  const uniqueIndex = (map, ambiguous, key, lot) => {
+    const normalizedKey = String(key || "").trim().toLowerCase();
+    if (!normalizedKey || ambiguous.has(normalizedKey)) return;
+    const saved = map.get(normalizedKey);
+    if (saved && saved !== lot) {
+      map.delete(normalizedKey);
+      ambiguous.add(normalizedKey);
+    } else {
+      map.set(normalizedKey, lot);
+    }
+  };
+  const lotsById = new Map();
+  const lotsByEmbeddedBillId = new Map();
+  const lotsByBillNo = new Map();
+  const lotsByOrderId = new Map();
+  const lotsByJobNumber = new Map();
+  const ambiguousBillNos = new Set();
+  const ambiguousOrderIds = new Set();
+  const ambiguousJobNumbers = new Set();
+  lots.forEach((lot) => {
+    const lotId = String(lot?.id || "");
+    if (lotId) lotsById.set(lotId, lot);
+    const embeddedBillId = String(lot?.bill?.id || "");
+    if (embeddedBillId) lotsByEmbeddedBillId.set(embeddedBillId, lot);
+    uniqueIndex(lotsByBillNo, ambiguousBillNos, lot?.bill?.billNo, lot);
+    getLotOrderIds(lot).forEach((orderId) => uniqueIndex(lotsByOrderId, ambiguousOrderIds, orderId, lot));
+    uniqueIndex(lotsByJobNumber, ambiguousJobNumbers, lot?.orderNumber, lot);
+  });
+
   const billsByLotId = new Map();
   const billsById = new Map();
   bills.forEach((bill) => {
@@ -3885,12 +3916,23 @@ function reconcileBillLotLinks(currentState = {}) {
     const canonical = exact || embeddedMatch;
     if (canonical) lot.bill = canonical;
   });
+
   bills.forEach((bill) => {
-    const lot = resolveLotForBillRecord(bill, currentState);
+    const billId = String(bill?.id || "");
+    const lotId = String(bill?.lotId || "");
+    let lot = (lotId && lotsById.get(lotId)) || (billId && lotsByEmbeddedBillId.get(billId)) || null;
+    if (!lot) lot = lotsByBillNo.get(String(bill?.billNo || "").trim().toLowerCase()) || null;
+    if (!lot) {
+      const matchedLots = new Set((bill.items || [])
+        .map((item) => lotsByOrderId.get(String(item?.orderId || "").trim().toLowerCase()))
+        .filter(Boolean));
+      if (matchedLots.size === 1) lot = [...matchedLots][0];
+    }
+    if (!lot) lot = lotsByJobNumber.get(String(bill?.jobNumber || "").trim().toLowerCase()) || null;
     if (!lot) return;
     const currentBillId = String(lot.bill?.id || "");
-    const exactLink = String(bill.lotId || "") === String(lot.id || "");
-    if (!lot.bill || currentBillId === String(bill.id || "") || exactLink) lot.bill = bill;
+    const exactLink = lotId === String(lot.id || "");
+    if (!lot.bill || currentBillId === billId || exactLink) lot.bill = bill;
   });
   return currentState;
 }
@@ -3934,6 +3976,57 @@ function normalizeStateForRuntime(currentState = {}) {
   normalizeProductionItemSequenceOrdering(normalized);
   reconcileActiveLotCurrentDepartmentsV693(normalized);
   return normalized;
+}
+
+function yieldToErpScreen() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function normalizeStateForRuntimeResponsive(currentState = {}) {
+  let normalized;
+  if (stateSyncBuild(currentState) >= FAST_STATE_LOAD_MIN_BUILD) {
+    restoreRecentJobOrderBackups(currentState);
+    stampCurrentAppVersion(currentState);
+    normalized = currentState;
+  } else {
+    normalized = normalizeLoadedState(currentState);
+  }
+  await yieldToErpScreen();
+  normalizeFittingAccessoryJobCardsV725(normalized);
+  await yieldToErpScreen();
+  reconcilePostedBillNonGoldShelfConsumption(normalized);
+  await yieldToErpScreen();
+  reconcileBillLotLinks(normalized);
+  await yieldToErpScreen();
+  normalizeProductionItemSequenceOrdering(normalized);
+  await yieldToErpScreen();
+  reconcileActiveLotCurrentDepartmentsV693(normalized);
+  return normalized;
+}
+
+async function cloneStateForSyncBaselineResponsive(source = {}) {
+  const target = {};
+  let workStartedAt = performance.now();
+  for (const [key, value] of Object.entries(source || {})) {
+    if (Array.isArray(value)) {
+      const cloned = [];
+      for (let index = 0; index < value.length; index += 25) {
+        cloned.push(...structuredClone(value.slice(index, index + 25)));
+        if (performance.now() - workStartedAt >= 12) {
+          await yieldToErpScreen();
+          workStartedAt = performance.now();
+        }
+      }
+      target[key] = cloned;
+    } else {
+      target[key] = structuredClone(value);
+    }
+    if (performance.now() - workStartedAt >= 12) {
+      await yieldToErpScreen();
+      workStartedAt = performance.now();
+    }
+  }
+  return target;
 }
 
 function normalizeFittingAccessoryJobCardsV725(currentState = {}) {
@@ -4784,7 +4877,7 @@ function updateFittingAccessoriesNarration(event) {
     lot.issueSourceDetail = jobCardNarration;
   });
   backupRecentJobOrders(jobItems);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   openOrderDetail(order.id, false, document.getElementById("order-dialog")?.dataset.bucket || "all");
   alert("Fitting Accessories narration updated.");
@@ -4818,7 +4911,7 @@ document.getElementById("update-order-form").addEventListener("submit", (event) 
   });
   syncJobCardColourReferences(jobItems, jobCardColor);
   backupRecentJobOrders(jobItems);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   openOrderDetail(order.id);
   document.getElementById("update-order-form").classList.add("hidden");
@@ -4866,7 +4959,7 @@ document.getElementById("item-edit-form").addEventListener("submit", (event) => 
   if (event.target.dataset.mode === "add") {
     const addedCount = addItemsToJobCard(order, data);
     if (!addedCount) return;
-    saveState();
+    if (!saveBusinessState()) return;
     render();
     document.getElementById("item-edit-dialog").close();
     openOrderDetail(order.id, true, document.getElementById("order-dialog")?.dataset.bucket || "all");
@@ -4887,7 +4980,7 @@ document.getElementById("item-edit-form").addEventListener("submit", (event) => 
   order.item = order.designNumber || order.category || order.remarks || order.item || "Job item";
   order.itemName = normalizedJobItemName(order, design);
   cleanItemSizeFields(order);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   document.getElementById("item-edit-dialog").close();
   openOrderDetail(order.id);
@@ -4979,7 +5072,7 @@ document.getElementById("production-stone-form").addEventListener("submit", (eve
   event.target.dataset.stoneEdited = "false";
   syncSettingEntriesForUpdatedStoneOrders(targetOrders);
   const syncedFilingTransfers = syncFilingTransfersForUpdatedStoneOrders(targetOrders);
-  saveState();
+  if (!saveBusinessState()) return;
   renderProductionStoneItems(order);
   updateProductionStoneMasterReloadState(order);
   renderJobItemsDetail(jobOrdersForOpenOrderDialog(order));
@@ -7108,7 +7201,9 @@ function mergeConcurrentSyncValues(baseValue, localValue, remoteValue, baseHasVa
 }
 
 function applyPendingSyncMutationsToCloud(cloudState = {}, journal = pendingSyncMutations, maxSerial = Infinity) {
-  const merged = structuredClone(cloudState || {});
+  // Copy only the collections changed by this laptop. Cloning the complete
+  // ERP state here made every incoming Supabase update pause the UI.
+  const merged = { ...(cloudState || {}) };
   Object.entries(journal?.values || {}).forEach(([key, change]) => {
     if (Number(change.serial || 0) > maxSerial) return;
     if (!change.currentHasKey) {
@@ -7190,15 +7285,47 @@ function prunePendingSyncMutations(savedSerial) {
   persistPendingSyncMutations();
 }
 
+function businessStateKeysForView(view = activeViewId() || "") {
+  const productionKeys = [
+    "orders", "lots", "safeItems", "safeDepartmentIssues", "safeDepartmentReturns",
+    "productionNonGoldIssues", "nonGoldAuditEvents", "ledger", "settingManagerEntries",
+    "settingSetters", "departmentLosses", "transferEditHistory", "transferUndoHistory",
+    "goldIssueCorrections", "karigars", "handStoneDailyReports", "nextLot", "nextProduction",
+  ];
+  const viewKeys = {
+    customers: ["customers", "orders"],
+    designs: ["designs", "stones", "motis", "stoneOptions", "motiOptions", "orders"],
+    "design-trace": ["designs", "orders", "stoneOptions", "motiOptions"],
+    catalogue: ["catalogueItems", "designs", "customers"],
+    "stone-library": ["stones", "stoneOptions", "designs", "orders"],
+    "moti-library": ["motis", "motiOptions", "designs", "orders"],
+    orders: ["orders", "lots", "bills", "customers", "designs", "stones", "motis", "ledger", "settingManagerEntries", "handStoneDailyReports", "nextOrder", "nextJob", "nextProduction", "nextLot"],
+    production: productionKeys,
+    melting: [...productionKeys, "melting", "xrfTests", "metalSafeMovements", "factoryLedger", "nextJob"],
+    billing: [...productionKeys, "bills", "factoryLedger", "officeCustomers", "stones", "motis", "nextJob"],
+    office: ["bills", "orders", "lots", "officeCustomers", "factoryLedger", "ledger", "safeItems", "productionNonGoldIssues", "nonGoldAuditEvents", "nextJob", "nextLot"],
+    safe: [...productionKeys, "metalSafeMovements", "melting", "xrfTests", "factoryLedger"],
+    factory: ["factoryLedger", "vendors", "bills", "orders", "lots", "safeItems", "metalSafeMovements", "productionNonGoldIssues", "nonGoldAuditEvents", "ledger"],
+    "fine-sheet": ["fineSheetSnapshots", "dayCloseHistory", "factoryLedger", "vendors"],
+    "daily-tally": ["dailyTallies", "dailyTallyContainers", "departmentLosses", "lots", "ledger"],
+    karigars: ["karigars", "lots", "safeDepartmentIssues", "safeDepartmentReturns"],
+    "transfer-history": productionKeys,
+    users: ["userPasswords", "customUsers", "userAccessOverrides", "loginHistory"],
+  };
+  return viewKeys[view] ? [...new Set(viewKeys[view])] : null;
+}
 function saveState(options = {}) {
   invalidatePerformanceDerivedCache();
   stateLoadedFromFallback = false;
   delete state.cloudRecoveryRequired;
   const fineSheetSnapshotsBeforeSave = state.fineSheetSnapshots;
   if (!options.skipFineSheetSnapshot) captureTodayFineSheetSnapshot();
+  const viewKeys = options.disableViewKeyHint ? null : businessStateKeysForView();
   const requestedKeys = Array.isArray(options.changedStateKeys)
     ? new Set(options.changedStateKeys)
-    : null;
+    : Array.isArray(viewKeys)
+      ? new Set(viewKeys)
+      : null;
   if (requestedKeys && state.fineSheetSnapshots !== fineSheetSnapshotsBeforeSave) {
     requestedKeys.add("fineSheetSnapshots");
   }
@@ -7217,14 +7344,19 @@ function saveState(options = {}) {
     ? false
     : captureSyncDeletionTombstones(lastLocallyPersistedState, state, changeAnalysis);
   if (tombstonesChanged) changeAnalysis = syncAnalysisWithChangedKey(changeAnalysis, "syncDeletionTombstones");
+  const pendingJournalBeforeSave = structuredClone(pendingSyncMutations);
   const mutationJournalSaved = capturePendingSyncMutations(lastLocallyPersistedState, state, changeAnalysis);
   if (changeAnalysis.changedKeys.size && !mutationJournalSaved) {
+    rollbackPendingSyncJournal(pendingJournalBeforeSave);
     const detail = "The changed-record recovery journal could not be stored. Keep this form open and free browser storage before retrying.";
     setSyncStatus("offline", "Save Failed - Recovery Journal", detail);
     if (options.alertOnFailure) alert(detail);
     return false;
   }
-  if (!persistStateToBrowser(options)) return false;
+  if (!persistStateToBrowser(options)) {
+    rollbackPendingSyncJournal(pendingJournalBeforeSave);
+    return false;
+  }
   lastLocallyPersistedState = updatePersistedStateBaseline(lastLocallyPersistedState, state, changeAnalysis);
   invalidateStateCollectionLookups(changeAnalysis.changedKeys);
   invalidateUniversalSearchIndexForChanges(changeAnalysis);
@@ -7249,20 +7381,32 @@ function saveStateLocalOnly(options = {}) {
   attachLocalFactoryResetMarkerToState();
   stampCurrentAppVersion(state);
   rememberFactoryResetMarker(stateFactoryResetAt(state));
-  let changeAnalysis = analyzeSyncStateChanges(lastLocallyPersistedState, state);
+  const viewKeys = options.disableViewKeyHint ? null : businessStateKeysForView();
+  const requestedKeys = Array.isArray(options.changedStateKeys)
+    ? new Set(options.changedStateKeys)
+    : Array.isArray(viewKeys)
+      ? new Set(viewKeys)
+      : null;
+  if (requestedKeys && state.fineSheetSnapshots !== fineSheetSnapshotsBeforeSave) requestedKeys.add("fineSheetSnapshots");
+  let changeAnalysis = analyzeSyncStateChanges(lastLocallyPersistedState, state, requestedKeys);
   if (changeAnalysis.changedKeys.has("orders")) ordersDataRevision += 1;
   const tombstonesChanged = supabaseIncrementalSyncAvailable === true
     ? false
     : captureSyncDeletionTombstones(lastLocallyPersistedState, state, changeAnalysis);
   if (tombstonesChanged) changeAnalysis = syncAnalysisWithChangedKey(changeAnalysis, "syncDeletionTombstones");
+  const pendingJournalBeforeSave = structuredClone(pendingSyncMutations);
   const mutationJournalSaved = capturePendingSyncMutations(lastLocallyPersistedState, state, changeAnalysis);
   if (changeAnalysis.changedKeys.size && !mutationJournalSaved) {
+    rollbackPendingSyncJournal(pendingJournalBeforeSave);
     const detail = "The changed-record recovery journal could not be stored. Keep this form open and free browser storage before retrying.";
     setSyncStatus("offline", "Save Failed - Recovery Journal", detail);
     if (options.alertOnFailure) alert(detail);
     return false;
   }
-  if (!persistStateToBrowser(options)) return false;
+  if (!persistStateToBrowser(options)) {
+    rollbackPendingSyncJournal(pendingJournalBeforeSave);
+    return false;
+  }
   lastLocallyPersistedState = updatePersistedStateBaseline(lastLocallyPersistedState, state, changeAnalysis);
   invalidateStateCollectionLookups(changeAnalysis.changedKeys);
   invalidateUniversalSearchIndexForChanges(changeAnalysis);
@@ -7271,6 +7415,31 @@ function saveStateLocalOnly(options = {}) {
   return true;
 }
 
+function rollbackPendingSyncJournal(snapshot = null) {
+  pendingSyncMutations = normalizePendingSyncMutations(snapshot);
+  persistPendingSyncMutations();
+}
+
+function restoreLastPersistedStateAfterFailedSave(context = "ERP operation") {
+  if (!lastLocallyPersistedState || typeof lastLocallyPersistedState !== "object") return false;
+  state = normalizeStateForRuntime(structuredClone(lastLocallyPersistedState));
+  catalogueItems = state.catalogueItems || [];
+  invalidatePerformanceDerivedCache();
+  invalidateStateCollectionLookups();
+  invalidateUniversalSearchIndex();
+  render({ view: activeViewId() || "dashboard" });
+  refreshOpenDepartmentTransferHistory();
+  console.warn(`${context} was rolled back because local persistence did not complete.`);
+  return true;
+}
+
+function saveBusinessState(options = {}) {
+  const context = options.context || "ERP operation";
+  const saved = saveState({ ...options, context, alertOnFailure: options.alertOnFailure !== false });
+  if (saved) return true;
+  restoreLastPersistedStateAfterFailedSave(context);
+  return false;
+}
 function markLocalSyncDirty() {
   supabaseLocalDirty = true;
   supabaseLocalRevision += 1;
@@ -8644,6 +8813,7 @@ async function fetchIncrementalChanges(afterRevision = 0, throughRevision = 0) {
     }
     const page = await response.json().catch(() => []);
     rows.push(...(Array.isArray(page) ? page : []));
+    await yieldToErpScreen();
     if (!Array.isArray(page) || page.length < pageSize) break;
   }
   return { data: rows, error: null };
@@ -8657,7 +8827,7 @@ async function fetchIncrementalCurrentRecords() {
     Accept: "application/json",
   };
   const rows = [];
-  const pageSize = 1000;
+  const pageSize = 100;
   for (let offset = 0; offset < 50000; offset += pageSize) {
     const params = new URLSearchParams({
       select: "collection,record_id,data,revision",
@@ -8685,6 +8855,7 @@ async function fetchIncrementalCurrentRecords() {
     }
     const page = await response.json().catch(() => []);
     rows.push(...(Array.isArray(page) ? page : []));
+    await yieldToErpScreen();
     if (!Array.isArray(page) || page.length < pageSize) break;
   }
   return { data: rows, error: null };
@@ -8694,23 +8865,28 @@ async function loadFullStateFromIncrementalRecords(meta = {}, options = {}) {
   const result = await fetchIncrementalCurrentRecords();
   if (result?.error || !result?.data?.length) return { ok: false, error: result?.error };
   const rebuilt = {};
-  result.data.forEach((row) => {
+  let workStartedAt = performance.now();
+  for (const row of result.data) {
     if (row.collection === "@value") {
       rebuilt[row.record_id] = row.data;
-      return;
+    } else {
+      if (!Array.isArray(rebuilt[row.collection])) rebuilt[row.collection] = [];
+      rebuilt[row.collection].push(row.data);
     }
-    if (!Array.isArray(rebuilt[row.collection])) rebuilt[row.collection] = [];
-    rebuilt[row.collection].push(row.data);
-  });
-  const cloudState = normalizeStateForRuntime(rebuilt);
+    if (performance.now() - workStartedAt >= 12) {
+      await yieldToErpScreen();
+      workStartedAt = performance.now();
+    }
+  }
+  const cloudState = await normalizeStateForRuntimeResponsive(rebuilt);
   const localChangesPreserved = pendingSyncMutationsHasChanges();
   state = localChangesPreserved
-    ? normalizeStateForRuntime(applyPendingSyncMutationsToCloud(cloudState, pendingSyncMutations))
+    ? await normalizeStateForRuntimeResponsive(applyPendingSyncMutationsToCloud(cloudState, pendingSyncMutations))
     : cloudState;
   invalidateUniversalSearchIndex();
   stateLoadedFromFallback = false;
   catalogueItems = state.catalogueItems || [];
-  lastLocallyPersistedState = structuredClone(cloudState);
+  lastLocallyPersistedState = await cloneStateForSyncBaselineResponsive(cloudState);
   persistStateToBrowser({ context: "Normalized live ERP" });
   persistEntitySyncRevisions(meta.revision, meta.legacy_revision);
   supabaseInitialReadComplete = true;
@@ -8721,6 +8897,7 @@ async function loadFullStateFromIncrementalRecords(meta = {}, options = {}) {
   supabaseLastCloudUpdatedAt = meta.updated_at || supabaseLastCloudUpdatedAt;
   supabaseStartupProtectionActive = false;
   supabaseLastSuccessfulContactAt = Date.now();
+  await yieldToErpScreen();
   render();
   restoreOrderDraftOrReset();
   if (localChangesPreserved) {
@@ -8733,7 +8910,17 @@ async function loadFullStateFromIncrementalRecords(meta = {}, options = {}) {
 }
 
 function applyIncrementalRowsToState(sourceState = {}, rows = []) {
-  const target = sourceState;
+  // Incremental sync is copy-on-write. Unchanged collections keep their
+  // references while only collections in this cloud batch are copied.
+  const target = { ...(sourceState || {}) };
+  const copiedCollections = new Set();
+  const editableCollection = (collection) => {
+    if (!copiedCollections.has(collection)) {
+      target[collection] = Array.isArray(sourceState?.[collection]) ? [...sourceState[collection]] : [];
+      copiedCollections.add(collection);
+    }
+    return target[collection];
+  };
   (rows || []).forEach((row) => {
     const collection = String(row.collection || "");
     const recordId = String(row.record_id || "");
@@ -8743,7 +8930,7 @@ function applyIncrementalRowsToState(sourceState = {}, rows = []) {
       else target[recordId] = structuredClone(row.data);
       return;
     }
-    const records = Array.isArray(target[collection]) ? target[collection] : [];
+    const records = editableCollection(collection);
     const index = records.findIndex((item) => syncArrayItemKey(item) === recordId);
     if (row.operation === "delete") {
       if (index >= 0) records.splice(index, 1);
@@ -8755,6 +8942,42 @@ function applyIncrementalRowsToState(sourceState = {}, rows = []) {
     target[collection] = records;
   });
   return target;
+}
+
+function cloudChangesAffectView(view = activeViewId() || "dashboard", changedKeys = new Set()) {
+  if (!currentUser || !changedKeys?.size) return true;
+  const globalKeys = new Set(["customUsers", "userAccessOverrides", "userPasswords", "factoryResetAt"]);
+  if ([...changedKeys].some((key) => globalKeys.has(key))) return true;
+  const productionKeys = new Set([
+    "orders", "lots", "safeItems", "safeDepartmentIssues", "safeDepartmentReturns", "karigars",
+    "productionNonGoldIssues", "nonGoldAuditEvents", "settingManagerEntries", "settingSetters",
+    "departmentLosses", "transferEditHistory", "transferUndoHistory", "ledger",
+  ]);
+  const relevantByView = {
+    dashboard: new Set([...productionKeys, "bills", "melting", "xrfTests", "factoryLedger", "metalSafeMovements", "vendors", "customers", "officeCustomers", "fineSheetSnapshots"]),
+    customers: new Set(["customers", "orders"]),
+    designs: new Set(["designs", "stones", "motis", "stoneOptions", "motiOptions", "orders"]),
+    "design-trace": new Set(["designs", "orders", "lots", "bills"]),
+    catalogue: new Set(["catalogueItems", "designs", "customers"]),
+    "stone-library": new Set(["stones", "stoneOptions", "designs", "orders"]),
+    "moti-library": new Set(["motis", "motiOptions", "designs", "orders"]),
+    orders: new Set(["orders", "lots", "bills", "customers", "designs", "stones", "motis"]),
+    production: productionKeys,
+    melting: new Set([...productionKeys, "melting", "xrfTests", "metalSafeMovements", "factoryLedger"]),
+    billing: new Set([...productionKeys, "bills", "factoryLedger", "officeCustomers", "stones", "motis"]),
+    office: new Set(["bills", "orders", "lots", "officeCustomers", "factoryLedger", "safeItems"]),
+    safe: new Set([...productionKeys, "melting", "xrfTests", "metalSafeMovements", "factoryLedger"]),
+    factory: new Set(["factoryLedger", "vendors", "bills", "orders", "lots", "safeItems", "metalSafeMovements"]),
+    "fine-sheet": new Set([...productionKeys, "factoryLedger", "vendors", "fineSheetSnapshots", "dayCloseHistory"]),
+    "daily-tally": new Set(["dailyTallies", "dailyTallyContainers", "departmentLosses", "lots", "ledger", "karigars"]),
+    karigars: new Set(["karigars", "lots", "safeDepartmentIssues", "safeDepartmentReturns"]),
+    "transfer-history": productionKeys,
+    reports: new Set([...productionKeys, "bills", "factoryLedger", "customers"]),
+    users: new Set(["customUsers", "userAccessOverrides", "userPasswords", "loginHistory"]),
+  };
+  const relevant = relevantByView[view];
+  if (!relevant) return true;
+  return [...changedKeys].some((key) => relevant.has(key));
 }
 
 function pendingSyncEntityPayload(journal = pendingSyncMutations, maxSerial = Infinity) {
@@ -8842,21 +9065,31 @@ async function loadIncrementalSupabaseState(options = {}) {
   if (!rows.length || highestReceived < cloudRevision) {
     return { handled: false, ok: false, requiresFullLoad: true, meta };
   }
-  const incoming = applyIncrementalRowsToState(structuredClone(state), rows);
+  const changedCollections = new Set(rows.map((row) => String(row.collection || "")).filter(Boolean));
+  const changedStateKeys = new Set(rows.map((row) => row.collection === "@value"
+    ? String(row.record_id || "")
+    : String(row.collection || "")).filter(Boolean));
+  const incoming = applyIncrementalRowsToState(state, rows);
+  const incomingBaseline = applyIncrementalRowsToState(lastLocallyPersistedState, rows);
   state = pendingSyncMutationsHasChanges()
     ? applyPendingSyncMutationsToCloud(incoming, pendingSyncMutations)
     : incoming;
-  reconcileBillLotLinks(state);
-  reconcileActiveLotCurrentDepartmentsV693(state);
+  if (["orders", "lots", "bills"].some((key) => changedCollections.has(key))) reconcileBillLotLinks(state);
+  if (["orders", "lots", "karigars"].some((key) => changedCollections.has(key))) reconcileActiveLotCurrentDepartmentsV693(state);
   invalidateUniversalSearchIndex();
   stampCurrentAppVersion(state);
-  const stateBeforeLedgerRepair = structuredClone(state);
-  const reconciledSafeSources = reconcileSafeSourceBalancesV687();
-  const reconciledDepartmentBalances = reconcileDepartmentTransferBalancesV688({ recordAudit: false });
+  const needsSafeReconciliation = ["safeItems", "safeDepartmentIssues", "safeDepartmentReturns", "lots", "ledger"]
+    .some((key) => changedCollections.has(key));
+  const needsDepartmentReconciliation = ["lots", "safeDepartmentIssues", "safeDepartmentReturns", "departmentLosses", "productionNonGoldIssues"]
+    .some((key) => changedCollections.has(key));
+  const reconciledSafeSources = needsSafeReconciliation
+    ? reconcileSafeSourceBalancesV687()
+    : { count: 0, rows: [], grossCorrection: 0 };
+  const reconciledDepartmentBalances = needsDepartmentReconciliation
+    ? reconcileDepartmentTransferBalancesV688({ recordAudit: false })
+    : { count: 0, rows: [], upgraded: false };
   catalogueItems = state.catalogueItems || [];
-  lastLocallyPersistedState = reconciledSafeSources.count || reconciledDepartmentBalances.count || reconciledDepartmentBalances.upgraded
-    ? stateBeforeLedgerRepair
-    : structuredClone(state);
+  lastLocallyPersistedState = incomingBaseline;
   persistStateToBrowser({ context: "Incremental live ERP" });
   persistEntitySyncRevisions(cloudRevision, cloudLegacyRevision);
   supabaseInitialReadComplete = true;
@@ -8875,7 +9108,8 @@ async function loadIncrementalSupabaseState(options = {}) {
       changedStateKeys: ["safeItems", "lots", "ledger", "safeSourceLedgerReconciliationV687At", "safeSourceLedgerReconciliationV687Rows", "centralNonGoldShelfVersion", "centralNonGoldShelfV688At"],
     });
   }
-  render();
+  if (cloudChangesAffectView(activeViewId() || "dashboard", changedStateKeys)) render();
+  else renderDashboardCloudState();
   setSyncStatus("online", "Live Sync: Updated", `${rows.length} changed record${rows.length === 1 ? "" : "s"} loaded.`);
   return { handled: true, ok: true };
 }
@@ -9130,6 +9364,20 @@ function setSyncStatus(status, message, detail = "") {
     const queueText = pendingCount ? `${pendingCount} change${pendingCount === 1 ? "" : "s"} queued` : "queue clear";
     detailNode.textContent = `${APP_VERSION} / ${message || "Sync"} / ${queueText} / ${detailText}`;
   }
+  renderDashboardCloudState();
+}
+
+function renderDashboardCloudState() {
+  const target = document.getElementById("dashboard-cloud-state");
+  if (!target) return;
+  const revision = Math.max(Number(supabaseEntityRevision || 0), Number(supabaseLastSignalRevision || 0));
+  const updatedAt = supabaseVerifiedCloudUpdatedAt || supabaseLastCloudUpdatedAt || "";
+  const timeText = updatedAt && !Number.isNaN(new Date(updatedAt).getTime())
+    ? new Date(updatedAt).toLocaleString("en-IN")
+    : "waiting for cloud verification";
+  const pendingCount = pendingSyncMutationCount();
+  target.textContent = `Cloud revision ${revision || "-"} / ${timeText}${pendingCount ? ` / ${pendingCount} queued` : " / synchronized"}`;
+  target.classList.toggle("pending", Boolean(pendingCount || supabaseLocalDirty));
 }
 
 function showSyncDiagnostics() {
@@ -14886,7 +15134,8 @@ function isCastingIssueStock(item = {}) {
 
 function castingShelfGroups(purity = "") {
   const lockerFilter = purity ? safeLockerForPurity(purity) : "";
-  const groups = new Map();
+  return performanceCachedValue(`castingShelfGroups:${lockerFilter || "all"}`, () => {
+    const groups = new Map();
   (state.safeItems || [])
     .filter((item) => isCastingIssueStock(item) && (!lockerFilter || safeLockerForPurity(item.locker || item.purity) === lockerFilter))
     .forEach((item) => {
@@ -14924,7 +15173,8 @@ function castingShelfGroups(purity = "") {
       existing.items.push(item);
       groups.set(key, existing);
     });
-  return [...groups.values()].sort((a, b) => puritySortValue(a.locker) - puritySortValue(b.locker));
+    return [...groups.values()].sort((a, b) => puritySortValue(a.locker) - puritySortValue(b.locker));
+  });
 }
 
 function castingShelfItems(purity = "") {
@@ -16110,7 +16360,7 @@ function saveCastingWastageTransfer(form = document.getElementById("casting-wast
   item.remarks = [item.remarks, movementText, values.newlyIdentifiedStoneWeight > 0 ? `New stone identified ${gram(values.newlyIdentifiedStoneWeight)}` : "", remarks].filter(Boolean).join(" | ");
   document.getElementById("casting-wastage-dialog")?.close();
   form.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   alert(`SHELF WASTAGE SAVED.\n${locker} / ${colour}\nWASTAGE GW: ${gram(values.movedGrossWeight)}\nSTONE: ${gram(values.movedStoneWeight)}\nWASTAGE GOLD / NT: ${gram(values.movedGoldWeight)}\nSHELF GW REMAINING: ${gram(values.remainingGrossWeight)}`);
 }
@@ -16123,7 +16373,7 @@ function moveSafeItemOut(itemId) {
   item.status = "Out";
   item.outDate = today();
   item.remarks = reason || "Issued from safe";
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 }
 
@@ -18067,7 +18317,7 @@ function saveSafeDepartmentReceive(event) {
   state.safeDepartmentIssues.unshift(...directIssues);
   document.getElementById("safe-department-receive-dialog").close();
   form.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   refreshOpenDepartmentTransferHistory();
   const directTransferWeight = directIssues.reduce((total, targetIssue) => total + Number(targetIssue.issuedGrossWeight || 0), 0);
@@ -20782,10 +21032,38 @@ function syncMeltingReceiveRecords(melting) {
   }
 }
 
+function meltingBatchDownstreamUsage(melting = {}) {
+  if (!melting?.id || (melting.status || "Issued") !== "Received") return { locked: false, reasons: [] };
+  const receivedItems = (state.safeItems || []).filter((item) => item.sourceType === "melting-receive" && item.sourceId === melting.id);
+  const receivedIds = new Set(receivedItems.map((item) => item.id).filter(Boolean));
+  const reasons = [];
+  const consumed = receivedItems.filter((item) => {
+    const original = Number(meltingReceiveOriginalSafeWeight(state, item, "gross") ?? item.initialGrossWeight ?? item.grossWeight ?? 0);
+    return item.status === "Out" || safeItemAvailableGrossWeight(item) + 0.0005 < original;
+  });
+  if (consumed.length) reasons.push(`${consumed.length} received shelf item${consumed.length === 1 ? " has" : "s have"} already been consumed`);
+  if ((state.safeDepartmentIssues || []).some((issue) => receivedIds.has(issue.safeItemId) || receivedIds.has(issue.sourceSafeItemId))) reasons.push("a department issue depends on this batch");
+  if ((state.lots || []).some((lot) => receivedIds.has(lot.castingSafeItemId) || (lot.issueSafeItemsBefore || []).some((item) => receivedIds.has(item.id)))) reasons.push("a production lot depends on this batch");
+  if ((state.safeItems || []).some((item) => item.sourceType === "factory-issue" && receivedIds.has(item.sourceId))) reasons.push("a later shelf record depends on this batch");
+  if (assignedEmbeddedSourceWeight("casting-wax", melting.id) > 0.0005) reasons.push("wax stone from this casting is assigned to production");
+  if (fittingItemsLotsForCasting(melting.id).some((lot) => (lot.transfers || []).some((transfer) => !transfer.splitAdjustment))) reasons.push("the linked Fitting Items lot was transferred");
+  return { locked: reasons.length > 0, reasons: [...new Set(reasons)] };
+}
+
+function meltingBatchEditLockMessage(melting = {}) {
+  const usage = meltingBatchDownstreamUsage(melting);
+  if (!usage.locked) return "";
+  return `This received batch cannot be edited or deleted because ${usage.reasons.join("; ")}. Reverse the downstream movement first so stock balances remain intact.`;
+}
 function deleteMeltingEntry(meltingId) {
   if (!requireDeletePermission("delete melting or casting entries")) return;
   const melting = findById("melting", meltingId);
   if (!melting) return;
+  const lockMessage = meltingBatchEditLockMessage(melting);
+  if (lockMessage) {
+    alert(lockMessage);
+    return;
+  }
   const fittingItemsLots = fittingItemsLotsForCasting(melting.id);
   if (fittingItemsLots.some((lot) => (lot.transfers || []).some((transfer) => !transfer.splitAdjustment))) {
     alert("This casting has a Fitting Items job card that was already transferred. Delete or correct that transfer before deleting the casting entry.");
@@ -20859,14 +21137,15 @@ async function removeItem(collection, id) {
     alert("This design is used in job orders. Edit the design instead of deleting.");
     return;
   }
-  if (collection === "designs") {
+  const removedDesign = collection === "designs" ? structuredClone(findById("designs", id) || {}) : null;
+  state[collection] = state[collection].filter((item) => item.id !== id);
+  if (!saveDeletionAndRefresh()) return;
+  if (removedDesign) {
+    selectedDesignIds.delete(id);
     await deleteDesignImage(id);
     await deleteDesignMasterImage(id);
-    await deleteAllStoneChartImages(findById("designs", id));
-    selectedDesignIds.delete(id);
+    await deleteAllStoneChartImages(removedDesign);
   }
-  state[collection] = state[collection].filter((item) => item.id !== id);
-  saveDeletionAndRefresh();
 }
 
 function clearJobCards(resetAt = new Date().toISOString()) {
@@ -21660,7 +21939,7 @@ function undoFittingAccessoryAllocation(sourceOrderId = "", itemId = "", allocat
     sourceId: allocationId,
     reference: `${sourceOrder.jobNumber} ${item.name}: fitting allocation to ${allocation.targetProductionNo || "PR"} reversed. Quantity ${allocation.quantity}; stone ${weight5(allocation.stoneWeight)} g; GW movement 0.000 g.`,
   });
-  saveState({ changedStateKeys: ["orders", "ledger"] });
+  if (!saveBusinessState({ changedStateKeys: ["orders", "ledger"] })) return;
   backupRecentJobOrders([sourceOrder, targetOrder].filter(Boolean));
   render();
   openOrderDetail(sourceOrder.id, false, "all");
@@ -21690,7 +21969,7 @@ function closeFittingAccessoryJobAsAbsorbed(orderId = "") {
   lot.finishedWeight = lot.finishedGrossWeight;
   lot.fittingAccessoriesAbsorbedAt = closedAt;
   lot.fittingAccessoriesAbsorbedBy = currentUser?.name || currentUserConfig()?.name || "ERP User";
-  saveState({ changedStateKeys: ["orders", "lots"] });
+  if (!saveBusinessState({ changedStateKeys: ["orders", "lots"] })) return;
   render();
   openOrderDetail(order.id, false, "completed");
 }
@@ -21710,7 +21989,7 @@ function reopenFittingAccessoryJob(orderId = "") {
   lot.finishedWeight = 0;
   lot.fittingAccessoriesAbsorbedAt = "";
   lot.fittingAccessoriesAbsorbedBy = "";
-  saveState({ changedStateKeys: ["orders", "lots"] });
+  if (!saveBusinessState({ changedStateKeys: ["orders", "lots"] })) return;
   render();
   openOrderDetail(order.id, false, "active");
 }
@@ -22955,7 +23234,7 @@ function splitFittingItemsJobCard(event) {
   }
   closeFittingItemsSplitDialog();
   document.getElementById("order-dialog")?.close();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   openOrderDetail(splitOrder.id, false, "active");
   alert(`${splitJobNumber} CREATED.\nPRODUCTION NO: ${splitProductionNo}\nLOT: ${splitLotNumber}\nGW: ${gram(splitGw)}\nWAX STONE: ${gram(splitWax)}\nNET GOLD: ${gram(splitLot.issuedWeight)}`);
@@ -23666,7 +23945,7 @@ async function handleCatalogueUpload(event) {
   }
   state.catalogueItems = [...uploaded, ...catalogueItemsList()];
   catalogueItems = state.catalogueItems;
-  saveState();
+  if (!saveBusinessState()) return;
   event.target.value = "";
   if (status) status.textContent = `${uploaded.length} image(s) saved in ${selectedCategory || "auto category"}. Open Client Order Selection to select designs and print order summary.`;
   renderCatalogue();
@@ -24116,7 +24395,7 @@ async function clearCatalogueImages() {
   const status = document.getElementById("catalogue-status");
   if (status) status.textContent = "Deleting saved catalogue images...";
   await Promise.all(items.map((item) => deleteCatalogueImage(item.id).catch(() => {})));
-  saveState();
+  if (!saveBusinessState()) return;
   if (status) status.textContent = "Saved catalogue cleared.";
   renderCatalogue();
 }
@@ -25137,7 +25416,7 @@ function removeProductionStoneItem(orderId, stoneItemId) {
   stampProductionStoneEdit(order, "Stone Row Removed");
   syncSettingEntriesForUpdatedStoneOrders([order]);
   syncFilingTransfersForUpdatedStoneOrders([order]);
-  saveState();
+  if (!saveBusinessState()) return;
   renderProductionStoneItems(order);
   renderJobItemsDetail(getJobOrders(order));
 }
@@ -25944,7 +26223,7 @@ function refreshProductionStoneFromMaster() {
   });
   syncSettingEntriesForUpdatedStoneOrders(targetOrders);
   syncFilingTransfersForUpdatedStoneOrders(targetOrders);
-  saveState();
+  if (!saveBusinessState()) return;
   renderProductionStoneItems(order);
   updateProductionStoneMasterReloadState(order);
   renderJobItemsDetail(jobOrdersForOpenOrderDialog(order));
@@ -25998,7 +26277,7 @@ function resetProductionStoneFromDesign() {
   });
   syncSettingEntriesForUpdatedStoneOrders(targetOrders);
   syncFilingTransfersForUpdatedStoneOrders(targetOrders);
-  saveState();
+  if (!saveBusinessState()) return;
   renderProductionStoneItems(order);
   updateProductionStoneMasterReloadState(order);
   renderJobItemsDetail(jobOrdersForOpenOrderDialog(order));
@@ -26769,7 +27048,7 @@ function removeJobCardItem(orderId) {
   forgetRecentJobOrderBackups([order.id]);
   state.orders = state.orders.filter((item) => item.id !== order.id);
   const nextOrder = state.orders.find((item) => (item.jobNumber || item.productionNo || item.number) === jobNumber);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   if (nextOrder) openOrderDetail(nextOrder.id, true, document.getElementById("order-dialog")?.dataset.bucket || "all");
 }
@@ -27925,7 +28204,7 @@ function markHallmarkTagsPrinted(entries = []) {
     updateSavedBill(bill);
   });
   if (!updated) return;
-  saveState();
+  if (!saveBusinessState()) return;
   renderOffice();
   const dialog = document.getElementById("office-details-dialog");
   const page = dialog?.dataset.page || "";
@@ -31232,9 +31511,9 @@ function safeItemLinkedJobReference(item = {}) {
     productionNo: item.linkedProductionNo || "",
   };
   if (item.sourceType !== "safe-department-return" || !item.sourceId) return null;
-  const returnEntry = (state.safeDepartmentReturns || []).find((entry) => entry.id === item.sourceId);
+  const returnEntry = findById("safeDepartmentReturns", item.sourceId);
   const issue = returnEntry?.issueId
-    ? (state.safeDepartmentIssues || []).find((entry) => entry.id === returnEntry.issueId)
+    ? findById("safeDepartmentIssues", returnEntry.issueId)
     : null;
   if (!issue || !(issue.lotId || issue.jobNumber || issue.orderId || issue.productionNo)) return null;
   return {
@@ -31246,7 +31525,9 @@ function safeItemLinkedJobReference(item = {}) {
 }
 
 function safeItemEligibleForJobCardMetal(item = {}) {
-  if (!item || item.status === "Out" || safeItemAvailableWeight(item) <= 0.0005) return false;
+  // List every physical gold-bearing holding. Net-gold sufficiency is checked
+  // against the entered GW and stone adjustment at submit time.
+  if (!item || item.status === "Out" || safeItemAvailableGrossWeight(item) <= 0.0005) return false;
   const kind = safeItemKind(item);
   if (["wastage", "ghiss", "non-gold"].includes(kind)) return false;
   if (isPlainRodSafeStock(item)) return false;
@@ -31256,14 +31537,14 @@ function safeItemEligibleForJobCardMetal(item = {}) {
 
 function relatedSafeItemsForJobCard(purity = "") {
   const locker = safeLockerForPurity(purity || "18K");
-  return (state.safeItems || [])
+  return performanceCachedValue(`relatedSafeItemsForJobCard:${locker}`, () => (state.safeItems || [])
     .filter((item) => safeLockerForPurity(item.locker || item.purity) === locker)
     .filter((item) => !isCastingIssueStock(item) && safeItemEligibleForJobCardMetal(item))
     .sort((a, b) => {
       const left = `${safeItemColour(a)} ${a.description || ""}`;
       const right = `${safeItemColour(b)} ${b.description || ""}`;
       return left.localeCompare(right, undefined, { sensitivity: "base" });
-    });
+    }));
 }
 
 function castingSafeItemsForPurity(purity = "") {
@@ -31310,19 +31591,15 @@ function updateProductionCastingItemOptions() {
   const selected = select.value;
   const locker = safeLockerForPurity(form.metalPurity.value || "18K");
   const items = castingSafeItemsForPurity(form.metalPurity.value);
-  select.innerHTML = items.length
+  const optionHtml = items.length
     ? `<option value="">Select combined casting pool or related item from ${escapeHtml(locker)} Safe</option>${items.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(safeItemOptionLabel(item))}</option>`).join("")}`
     : `<option value="">No eligible casting pool or related item in ${escapeHtml(locker)} Safe</option>`;
   const combinedPool = items.find((item) => item.virtualSafeGroup && item.combinedCastingPool);
-  if (items.some((item) => item.id === selected)) {
-    select.value = selected;
-  } else if (combinedPool) {
-    select.value = combinedPool.id;
-  } else if (items.length === 1) {
-    select.value = items[0].id;
-  } else {
-    select.value = "";
-  }
+  let nextSelection = "";
+  if (items.some((item) => item.id === selected)) nextSelection = selected;
+  else if (combinedPool) nextSelection = combinedPool.id;
+  else if (items.length === 1) nextSelection = items[0].id;
+  setSelectOptions(select, optionHtml, nextSelection, (value) => items.some((item) => item.id === value));
   applyCastingSafeItemToIssueForm();
 }
 
@@ -31548,7 +31825,7 @@ function saveOpeningNonGoldAdjustment(event) {
       remarks: "Adjustment from currently tracked non-gold to the final physical non-gold stock target",
     }));
   });
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   switchProductionPage("non-gold");
   alert(`FINAL NON-GOLD STOCK APPLIED.\n${transferPurityLabel(purity)} / Final ${gram(total)}\nAlready tracked ${gram(nonGoldBreakdownTotal(existingBreakdown))} / Adjustment ${gram(requiredTotal)}\nPhysical GW unchanged.`);
@@ -31571,7 +31848,7 @@ function clearOpeningNonGoldAdjustment() {
   state.productionNonGoldIssues = (state.productionNonGoldIssues || []).filter((issue) =>
     !isOpeningNonGoldAdjustment(issue) || karatPurityKey(issue.purity || issue.karat) !== targetKarat
   );
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   switchProductionPage("non-gold");
 }
@@ -31680,7 +31957,7 @@ function saveMainStockNonGoldRemoval(event) {
     remarks: `Removed from main factory stock - ${reason}`,
   }));
   form.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   switchProductionPage("non-gold");
   alert(`${productionNonGoldMaterialLabel(materialType)} ${gram(weight)} removed from ${transferPurityLabel(purity)} main factory stock. Fine gold is unchanged.`);
@@ -32135,11 +32412,19 @@ function saveProductionNonGoldMovement(event, movementType = "issue") {
       alert(error?.message || "Non-gold issue could not be saved. No stock was changed.");
       return;
     }
-    form.reset();
-    saveState({
+    const saved = saveState({
+      alertOnFailure: true,
       context: `Issue ${productionNonGoldMaterialLabel(materialType)} from Safe`,
       changedStateKeys: ["safeItems", "safeDepartmentIssues", "nonGoldAuditEvents"],
     });
+    if (!saved) {
+      state.safeItems = transactionBackup.safeItems;
+      state.safeDepartmentIssues = transactionBackup.safeDepartmentIssues;
+      state.nonGoldAuditEvents = transactionBackup.nonGoldAuditEvents;
+      render();
+      return;
+    }
+    form.reset();
     refreshProductionPage("non-gold");
     alert(`${productionNonGoldMaterialLabel(materialType)} ${gram(weight)} issued from the Non-Gold Shelf to ${departmentName}.${lot ? `\n${lot.number} / ${lot.orderNumber || "Job Card"}` : ""}\nShelf allocation: ${sourceLabels.join(" + ")}.`);
     return;
@@ -32187,7 +32472,7 @@ function saveProductionNonGoldMovement(event, movementType = "issue") {
   state.productionNonGoldIssues = state.productionNonGoldIssues || [];
   state.productionNonGoldIssues.unshift(issue);
   form.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   switchProductionPage("non-gold");
 }
@@ -35349,7 +35634,11 @@ function render(options = {}) {
 
 function setSelectOptions(select, html, selectedValue = "", validSelection = null) {
   if (!select) return;
-  if (selectOptionHtmlCache.get(select) !== html) {
+  const cachedHtml = selectOptionHtmlCache.get(select);
+  const emptyDropdownNeedsRepair = cachedHtml === html
+    && select.options?.length === 0
+    && /<option\b/i.test(html);
+  if (cachedHtml !== html || emptyDropdownNeedsRepair) {
     select.innerHTML = html;
     selectOptionHtmlCache.set(select, html);
   }
@@ -35726,7 +36015,7 @@ function addLoginUser(form) {
     canEditOfficeWeights: false,
   });
   state.userPasswords[userId] = password;
-  saveState();
+  if (!saveBusinessState()) return;
   form.reset();
   renderLoginUserOptions();
   renderLoginUsers();
@@ -35763,7 +36052,7 @@ function saveLoginUser(userId, row) {
     currentUser.name = allUsers()[userId]?.name || name;
     localStorage.setItem("gold-jewellery-erp-user", JSON.stringify(currentUser));
   }
-  saveState();
+  if (!saveBusinessState()) return;
   renderLoginUserOptions();
   renderLoginUsers();
   applyAccessControl();
@@ -35779,7 +36068,7 @@ function deleteLoginUser(userId) {
   state.customUsers = (state.customUsers || []).filter((user) => user.id !== userId);
   delete state.userPasswords[userId];
   delete state.userAccessOverrides[userId];
-  saveState();
+  if (!saveBusinessState()) return;
   renderLoginUserOptions();
   renderLoginUsers();
   alert("User deleted.");
@@ -35892,7 +36181,7 @@ function addStoneDropdownOption(field) {
   }
   if (field === "shape") form.size.value = "";
   updateStoneFormFromSelection();
-  saveState();
+  if (!saveBusinessState()) return;
   renderStoneLookupOptions();
   renderStoneLookup();
 }
@@ -36179,7 +36468,7 @@ function addMotiDropdownOption(field) {
   }
   if (field === "shape") form.size.value = "";
   updateMotiFormFromSelection();
-  saveState();
+  if (!saveBusinessState()) return;
   renderMotiLookupOptions();
   renderMotiLookup();
   renderDesignMotiEntryOptions();
@@ -36505,15 +36794,21 @@ function renderSelects(view = activeViewId() || "dashboard") {
     }
 
     if (view === "production" && productionPage === "issue") {
-      const pendingJobs = performanceCachedValue("selectOptions:pendingJobs", () => groupedJobOrders().filter((job) => job.status === "Pending"));
+      // Mixed Job Cards remain available while any PR item is still pending.
+      const pendingJobs = performanceCachedValue("selectOptions:pendingJobs", pendingIssueMetalJobGroups);
       const orderOptions = performanceCachedValue("selectOptions:pendingJobsHtml", () => pendingJobs.map((job) => {
         const details = `${job.jobNumber} - ${job.customer || "-"} - ${job.orders.length} item${job.orders.length > 1 ? "s" : ""} - ${job.categories}`;
         return `<option value="${escapeHtml(job.jobNumber)}">${escapeHtml(details)}</option>`;
       }).join(""));
+      const pendingJobNumbers = performanceCachedValue("selectOptions:pendingJobNumbers", () => new Set(pendingJobs.map((job) => job.jobNumber)));
       document.querySelectorAll('#production-form select[name="jobNumber"]').forEach((select) => {
         const selected = select.value;
-        select.innerHTML = orderOptions ? `<option value="">Select job card</option>${orderOptions}` : '<option value="">No open job cards</option>';
-        select.value = pendingJobs.some((job) => job.jobNumber === selected) ? selected : "";
+        setSelectOptions(
+          select,
+          orderOptions ? `<option value="">Select job card</option>${orderOptions}` : '<option value="">No open job cards</option>',
+          selected,
+          (value) => pendingJobNumbers.has(value),
+        );
       });
       applyIssuePurityFromJob();
       updateProductionCastingItemOptions();
@@ -37470,7 +37765,7 @@ async function autoAssignStoneChartFiles(files = []) {
     assignedCount += 1;
   }
   if (assignedCount) {
-    saveState();
+    if (!saveBusinessState()) return;
     renderDesigns();
     updateStoneDesignOptions(document.querySelector('#stone-entry-form [name="stoneDesignId"]')?.value || "");
   }
@@ -37618,7 +37913,7 @@ async function reuploadStoneCropImage(file) {
   if (replaceMaster) {
     await saveDesignMasterImage(selectedDesign.id, masterImageData);
     selectedDesign.hasMasterImage = true;
-    saveState();
+    if (!saveBusinessState()) return;
   }
   const source = {
     name: `Reupload - ${file.name}`,
@@ -38304,7 +38599,7 @@ async function saveStoneCropToDesign(readAfterSave = false) {
   }
   await saveStoneChartImage(design.id, imageData, itemKey);
   markDesignStoneChart(design, itemKey, true);
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
   await loadStoneEntry(design.id, itemKey);
   status.className = "dialog-note ocr-quality-note good";
@@ -38334,7 +38629,7 @@ async function saveDesignCropFromMaster() {
   await saveDesignImage(design.id, displayImageData);
   design.hasMasterImage = true;
   design.hasDesignCrop = true;
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
   loadDesignThumbnails();
   status.className = "dialog-note ocr-quality-note good";
@@ -38481,7 +38776,7 @@ function addDesignStoneItem() {
   design.stoneDetails = designStoneDetailsText(design.stoneItems);
   renderDesignStoneItems(designStoneItemsForKey(design, item.itemKey), item.itemKey);
   resetDesignStoneEntryFields();
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
 }
 
@@ -38579,7 +38874,7 @@ function addDesignMotiItem() {
   design.motiItems = [...(design.motiItems || []), item];
   renderDesignMotiItems(designMotiItemsForKey(design, item.itemKey), item.itemKey);
   resetDesignMotiEntryFields();
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
 }
 
@@ -38625,7 +38920,7 @@ function saveDesignMotiItemEdit(motiItemId) {
     updatedAt: new Date().toISOString(),
   });
   renderDesignMotiItems(designMotiItemsForKey(design, currentStoneEntryItemKey()), currentStoneEntryItemKey());
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
   document.getElementById("stone-entry-summary").textContent = "Moti row corrected and saved.";
 }
@@ -38637,7 +38932,7 @@ function removeDesignMotiItem(motiItemId) {
   if (!design) return;
   design.motiItems = (design.motiItems || []).filter((item) => item.id !== motiItemId);
   renderDesignMotiItems(designMotiItemsForKey(design, currentStoneEntryItemKey()), currentStoneEntryItemKey());
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
 }
 
@@ -38732,7 +39027,7 @@ async function readStoneChartImage() {
     imageData = split?.stoneChartImageData || await compressStoneChartImage(file);
     await saveStoneChartImage(design.id, imageData, itemKey);
     markDesignStoneChart(design, itemKey, true);
-    saveState();
+    if (!saveBusinessState()) return;
     form.stoneChart.value = "";
     selectedStoneChartFiles = [];
   } else {
@@ -38780,7 +39075,7 @@ async function readStoneChartImageDataForDesign(design, imageData, itemKey = DEF
       : true;
     design.stoneItems = replaceRows ? [...otherRows, ...fittingItemRows, ...rows] : [...existingRows, ...rows];
     design.stoneDetails = designStoneDetailsText(design.stoneItems);
-    saveState();
+    if (!saveBusinessState()) return;
     renderDesignStoneItems(designStoneItemsForKey(design, targetItemKey), targetItemKey);
     renderDesigns();
     await loadStoneEntry(design.id, targetItemKey);
@@ -38800,7 +39095,7 @@ function removeDesignStoneItem(stoneItemId) {
   design.stoneItems = (design.stoneItems || []).filter((item) => item.id !== stoneItemId);
   design.stoneDetails = designStoneDetailsText(design.stoneItems);
   renderDesignStoneItems(designStoneItemsForKey(design, currentStoneEntryItemKey()), currentStoneEntryItemKey());
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
 }
 
@@ -38864,7 +39159,7 @@ function saveDesignStoneItemEdit(stoneItemId) {
   });
   design.stoneDetails = designStoneDetailsText(design.stoneItems);
   renderDesignStoneItems(designStoneItemsForKey(design, currentStoneEntryItemKey()), currentStoneEntryItemKey());
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
   document.getElementById("stone-entry-summary").textContent = "Stone row corrected and saved.";
 }
@@ -39259,6 +39554,7 @@ function renderDashboard() {
   document.getElementById("metric-office-stock").textContent = gram(officeStockWeight());
   document.getElementById("metric-orders").textContent = state.orders.filter((order) => order.status !== "Completed").length;
   document.getElementById("metric-customers").textContent = state.customers.length;
+  renderDashboardCloudState();
 
   renderOperationsCenter();
 
@@ -40102,7 +40398,7 @@ function saveDailyTallyContainer(event) {
   state.dailyTallyContainers = existing
     ? state.dailyTallyContainers.map((item) => item.id === container.id ? container : item)
     : [...state.dailyTallyContainers, container];
-  saveState();
+  if (!saveBusinessState()) return;
   renderDailyTallyContainers();
   renderDailyTallyContainerOptions(false);
   const tallyForm = document.getElementById("daily-tally-form");
@@ -40144,7 +40440,7 @@ function deleteDailyTallyContainer(containerId) {
     tallyForm.elements.containerId.value = "";
     tallyForm.elements.boxWeight.value = weight3(0);
   }
-  saveState();
+  if (!saveBusinessState()) return;
   renderDailyTallyContainers();
   renderDailyTallyContainerOptions();
   updateDailyTallyCalculation();
@@ -40409,7 +40705,7 @@ function saveDailyTally(event) {
     state.dailyTallies.unshift(entry);
   }
   syncDailyTallyDepartmentLoss(entry);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   resetDailyTallyForm();
 }
@@ -41695,6 +41991,22 @@ function groupedJobOrders(orderFilter = null, bucket = "all") {
   return groupedJobOrdersUncached(orderFilter, bucket);
 }
 
+function pendingIssueMetalJobGroups() {
+  const groups = new Map();
+  (state.orders || []).forEach((order) => {
+    if (order.hiddenFromJobOrders || order.status !== "Pending") return;
+    const jobNumber = order.jobNumber || order.productionNo || order.number;
+    if (!jobNumber) return;
+    if (!groups.has(jobNumber)) groups.set(jobNumber, []);
+    groups.get(jobNumber).push(order);
+  });
+  return [...groups.entries()].map(([jobNumber, orders]) => ({
+    jobNumber,
+    orders,
+    customer: orders[0]?.customer || "",
+    categories: [...new Set(orders.map((order) => order.category || "-").filter(Boolean))].join(", "),
+  })).sort((a, b) => compareJobCardNumbersNewestFirst(a.jobNumber, b.jobNumber));
+}
 function groupedJobOrdersUncached(orderFilter = null, bucket = "all") {
   const visibleOrders = state.orders.filter((order) => !order.hiddenFromJobOrders);
   const sourceOrders = orderFilter ? visibleOrders.filter(orderFilter) : visibleOrders;
@@ -42149,7 +42461,7 @@ async function resizeDesignImagesAndCleanChartCopies() {
         failed += 1;
       }
     }
-    saveState();
+    if (!saveBusinessState()) return;
     renderDesigns();
     if (document.getElementById("design-category-dialog").open) {
       const category = document.getElementById("design-category-title").textContent || "";
@@ -42189,7 +42501,7 @@ async function deleteSelectedDesigns() {
   }
   state.designs = state.designs.filter((design) => !deleteIds.includes(design.id));
   deleteIds.forEach((id) => selectedDesignIds.delete(id));
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   if (openCategoryDialog?.open) {
     const stillExists = designCategoryGroups().some((group) => group.category === openCategory);
@@ -43203,7 +43515,7 @@ function addDesignFittingAccessory(event) {
   targetDesign.stoneDetails = designStoneDetailsText(targetDesign.stoneItems);
   const totals = designStoneTotals(copiedRows);
   closeDesignFittingAccessoryDialog();
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
   openDesignDetail(targetDesign.id);
   alert(`${fittingNames.length} fitting${fittingNames.length === 1 ? "" : "s"} added together to ${stoneItemInputValue(targetItemKey)}.\n${fittingNames.join(" / ")}\n${totals.pcs} pcs / ${weight5(totals.weight)} g added to the item's stone total.\nFuture Job Orders will include these fitting stone rows automatically.`);
@@ -43302,7 +43614,7 @@ function addJobItemFittingAccessories(form, selections = []) {
   }
   backupRecentJobOrders([order]);
   closeDesignFittingAccessoryDialog();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   const bucket = document.getElementById("order-dialog")?.dataset.bucket || "all";
   openOrderDetail(order.id, false, bucket);
@@ -43320,7 +43632,7 @@ function removeJobItemFittingAccessory(orderId = "", jobFittingAccessoryId = "")
   order.productionStoneItems = (order.productionStoneItems || []).filter((item) => item.jobFittingAccessoryId !== jobFittingAccessoryId);
   stampProductionStoneEdit(order, "Fitting Accessory Removed");
   backupRecentJobOrders([order]);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   const bucket = document.getElementById("order-dialog")?.dataset.bucket || "all";
   openOrderDetail(order.id, false, bucket);
@@ -43336,7 +43648,7 @@ function removeDesignFittingAccessory(designId = "", fittingAccessoryId = "") {
   if (!confirm(`Remove ${fittingName} and its ${rows.length} copied stone row${rows.length === 1 ? "" : "s"} from ${designText(design)}?\n\nThe original fitting design will not be changed.`)) return;
   design.stoneItems = (design.stoneItems || []).filter((item) => item.fittingAccessoryId !== fittingAccessoryId);
   design.stoneDetails = designStoneDetailsText(design.stoneItems);
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
   openDesignDetail(design.id);
 }
@@ -43570,7 +43882,7 @@ async function removeDesignStoneChart(designId) {
     await deleteStoneChartImage(design.id, selectedKey);
     markDesignStoneChart(design, selectedKey, false);
   }
-  saveState();
+  if (!saveBusinessState()) return;
   renderDesigns();
   if (document.getElementById("design-category-dialog").open) {
     openDesignCategory(encodeURIComponent(design.category || "Uncategorised"));
@@ -43601,7 +43913,7 @@ async function mergeDesignPrompt(sourceDesignId) {
   if (!confirm(`Merge ${designText(source)} into ${designText(target)}?\n\nSource design will be removed after image, stone chart, stone details, moti details, and job references are moved.`)) return;
   await mergeDesignRecords(source, target);
   const category = target.category || source.category || "Uncategorised";
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   if (document.getElementById("design-category-dialog").open) {
     openDesignCategory(encodeURIComponent(category));
@@ -44540,7 +44852,7 @@ async function migrateGeneralDesignStoneEntries() {
     design.generalStoneMigrationTarget = "";
     design.generalStoneEntriesRemovedV510 = true;
   }
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 }
 
@@ -44686,8 +44998,21 @@ function setTransferCurrentNote(html) {
   note.innerHTML = html;
 }
 
+let productionLotsVisibleLimit = 80;
+const PRODUCTION_LOTS_PAGE_SIZE = 80;
+
+function showMoreProductionLots() {
+  productionLotsVisibleLimit += PRODUCTION_LOTS_PAGE_SIZE;
+  refreshProductionPage("lots");
+}
+
 function renderProductionLotsTable() {
-  const rows = state.lots.map((lot) => `
+  const allLots = [...(state.lots || [])].sort((left, right) => {
+    const timeDifference = transferHistoryTime(right.createdAt, right.date) - transferHistoryTime(left.createdAt, left.date);
+    return timeDifference || String(right.number || "").localeCompare(String(left.number || ""), undefined, { numeric: true, sensitivity: "base" });
+  });
+  const visibleLots = allLots.slice(0, productionLotsVisibleLimit);
+  const rows = visibleLots.map((lot) => `
     <tr>
       <td>${lot.number}</td>
       <td>${escapeHtml(lot.orderNumber)}</td>
@@ -44702,7 +45027,10 @@ function renderProductionLotsTable() {
       <td><div class="row-actions">${lot.status === "Completed" ? "" : lot.fittingItemsJobCard ? `<button onclick="openTransferLot('${lot.id}')">Transfer To Fitting</button>` : `<button onclick="openTransferLot('${lot.id}')">Transfer</button><button onclick="openCompleteLot('${lot.id}')">Complete</button><button class="ghost-button" onclick="openNonGoldIssueForLot('${lot.id}')">Non-Gold</button><button class="danger-button" onclick="openNonGoldRemoveForLot('${lot.id}')">Remove NG</button>`}<button class="ghost-button" onclick="openLotHistory('${lot.id}')">History</button>${goldIssueCorrectionButtonHtml(lot)}</div></td>
     </tr>
   `).join("");
-  document.getElementById("production-table").innerHTML = rows || tableEmpty(11, "No production lots recorded.");
+  const moreRows = visibleLots.length < allLots.length
+    ? `<tr class="production-lots-more-row"><td colspan="11"><span>Showing ${visibleLots.length.toLocaleString("en-IN")} of ${allLots.length.toLocaleString("en-IN")} lots.</span><button type="button" class="ghost-button" onclick="showMoreProductionLots()">Load ${Math.min(PRODUCTION_LOTS_PAGE_SIZE, allLots.length - visibleLots.length)} More</button></td></tr>`
+    : "";
+  document.getElementById("production-table").innerHTML = rows ? `${rows}${moreRows}` : tableEmpty(11, "No production lots recorded.");
 }
 
 function renderProductionPageContent(page = "") {
@@ -45761,7 +46089,7 @@ function saveSettingSetter(event) {
     state.settingSetters.unshift(normalizeSettingSetter({ ...data, name }));
   }
   resetSettingSetterForm();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
 }
 
@@ -46325,7 +46653,7 @@ function issueSettingLotToSetter(event) {
     form.dataset.selectedManualSourceId = "";
     form.dataset.selectedAccessoryIssueId = "";
     form.dataset.selectedLotId = "";
-    saveState();
+    if (!saveBusinessState()) return;
     render();
     alert(`${source.materialDescription || "Manual Production Item"} settled with ${setter.name} in one operation.\nNo Job Card\nIssue GW: ${gram(issueGw)}\nReceive GW: ${gram(settlement.receiveGw)}\nHand Stone: ${gram(handStoneWeight)}\nReceive Net: ${gram(settlement.receiveNetWeight)}\nFinal Setter Balance: ${gram(settlement.balanceWeight)}${manualSourceUpdate.applied ? `\nSetting holding updated with the returned item.` : ""}`);
     return;
@@ -46377,7 +46705,7 @@ function issueSettingLotToSetter(event) {
     form.dataset.selectedManualSourceId = "";
     form.dataset.selectedLotId = "";
     form.dataset.selectedAccessoryIssueId = "";
-    saveState();
+    if (!saveBusinessState()) return;
     render();
     alert(`${manualReference} settled with ${setter.name} in one operation.\nIssue GW: ${gram(issueGw)}\nReceive GW: ${gram(settlement.receiveGw)}\nHand Stone: ${gram(handStoneWeight)}\nReceive Net: ${gram(settlement.receiveNetWeight)}\nFinal Setter Balance: ${gram(settlement.balanceWeight)}`);
     return;
@@ -46426,7 +46754,7 @@ function issueSettingLotToSetter(event) {
     }));
     form.reset();
     form.dataset.selectedManualSourceId = "";
-    saveState();
+    if (!saveBusinessState()) return;
     render();
     alert(`${source.materialDescription} ${gram(issueGw)} processed with ${setter.name}.\n${returnExpected ? `Issue and receive saved together. Receive GW ${gram(settlement.receiveGw)} / Final Setter Balance ${gram(settlement.balanceWeight)}.` : "Marked Used In Job / No Return Required."}`);
     return;
@@ -46540,7 +46868,7 @@ function issueSettingLotToSetter(event) {
   form.dataset.selectedManualSourceId = "";
   form.dataset.selectedLotId = "";
   form.dataset.selectedIssueScope = "";
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   alert(`${isPartial ? `Setting sub-lot ${lot.number} created. ` : ""}${data.issueType === "repair" ? "Repair item" : "Job lot"} settled with ${setter.name} in one operation.\nThe lot remains with Setting Master.\nJob Card: ${lot.orderNumber || "-"}\nPR Items: ${getLotOrderIds(lot).length}\nIssue GW: ${gram(issueGw)}\nReceive GW: ${gram(settlement.receiveGw)}\nHand Stone: ${gram(handStoneWeight)}\nReceive Net: ${gram(settlement.receiveNetWeight)}\nFinal Metal Balance At Setter: ${gram(settlement.balanceWeight)}`);
 }
@@ -46656,7 +46984,7 @@ function receiveSettingLotFromSetter(event) {
     }
     const result = applySettingCombinedSettlement(data.setterId, settlementType, amount, returnMaterialType, data.remarks || "");
     form.reset();
-    saveState();
+    if (!saveBusinessState()) return;
     render();
     alert(`${settlementType === "rawa" ? `${returnMaterialLabel} received` : "Setter loss booked"} against ${setter.name}'s combined balance.\nApplied: ${gram(result.applied)} across ${result.allocations.length} returned lot${result.allocations.length === 1 ? "" : "s"}.\nRemaining setter balance: ${gram(settingSetterCombinedBalance(setter.id))}`);
     return;
@@ -46786,7 +47114,7 @@ function receiveSettingLotFromSetter(event) {
     lot.manualHandStoneWeight = handStoneWeight;
   }
   form.reset();
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   alert(`${settingEntryReference(entry)} received from ${entry.setterName}.\nReceive GW: ${gram(receiveGw)}\nHand Stone: ${gram(handStoneWeight)}\nReceive Net: ${gram(receiveNetWeight)}${manualSourceUpdate.applied ? `\nManual item holding updated: GW ${gram(manualSourceUpdate.source.issuedGrossWeight)} / Hand Stone ${gram(entry.sourceHandStoneAddedWeight)}` : ""}\nReturned With Lot: ${settingReturnMaterialBreakdownText(entry)}\nLoss Booked With Lot: ${gram(totalLossWeight)}\nMetal Balance Kept Against Setter: ${gram(entry.balanceWeight)}\nThis balance can be settled later through combined rawa receipt or monthly loss.`);
 }
@@ -49076,7 +49404,7 @@ function saveOfficeCustomer(form) {
     });
   }
   resetOfficeCustomerForm();
-  saveState();
+  if (!saveBusinessState()) return;
   renderOfficeCustomerList();
 }
 
@@ -49116,7 +49444,7 @@ function deleteOfficeCustomer(id) {
     return;
   }
   state.officeCustomers = (state.officeCustomers || []).filter((customer) => customer.id !== id);
-  saveState();
+  if (!saveBusinessState()) return;
   renderOfficeCustomerList();
 }
 
@@ -50798,7 +51126,7 @@ function saveOfficeHuidFromTable(event) {
     };
     found.lot.bill = found.bill;
     updateSavedBill(found.bill);
-    saveState();
+    if (!saveBusinessState()) return;
     return;
   }
   const field = input.dataset.field === "huid2" ? "huid2" : "huid1";
@@ -50813,7 +51141,7 @@ function saveOfficeHuidFromTable(event) {
     };
     found.lot.bill = found.bill;
     updateSavedBill(found.bill);
-    saveState();
+    if (!saveBusinessState()) return;
     return;
   }
   found.bill.items[found.index] = {
@@ -50823,7 +51151,7 @@ function saveOfficeHuidFromTable(event) {
   };
   found.lot.bill = found.bill;
   updateSavedBill(found.bill);
-  saveState();
+  if (!saveBusinessState()) return;
 }
 
 function normalizeHuid(value = "") {
@@ -50922,7 +51250,7 @@ function discardOfficeItem(key) {
   lot.bill = bill;
   updateSavedBill(bill);
   if (order.id) order.status = "Discarded / Melting";
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   document.getElementById("office-details-dialog").close();
   alert(`${productionNo} discarded and sent to Melting.`);
@@ -51160,7 +51488,7 @@ function updateSelectedOfficeItems(action) {
     alert("Selected item was not found.");
     return;
   }
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   if (officeDialog?.open && ["hallmarkIssue", "hallmarkReceive", "salesIssue"].includes(action)) {
     refreshOfficeBatchDialog(activeOfficePage);
@@ -53742,7 +54070,7 @@ function transferQcOkItemsToOffice() {
   lot.officeDestination = KJPL_OFFICE_VENDOR_NAME;
   markParentRepairItemsComplete(lot, bill);
   updateSavedBill(bill);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   openBill(lot.id);
 }
@@ -53835,7 +54163,7 @@ function returnQcFailedItemsToProduction() {
     return;
   }
   finalizeProductionShelfReturnLot(lot, bill);
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   openBill(lot.id);
   alert(`${returned.length} QC failed item${returned.length === 1 ? "" : "s"} returned to Production Shelf with complete GW, non-gold, and net-gold breakup.`);
@@ -53891,7 +54219,7 @@ function issueRepairItemsToProduction() {
     sourceLot.karigarName = "Repair Production";
     updateSavedBill(bill);
   });
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   openOfficeDialogPage("repair");
 }
@@ -53944,7 +54272,7 @@ function receiveRepairItemsToOffice() {
     alert("Select item that is issued for repair production.");
     return;
   }
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   openOfficeDialogPage("repair");
 }
@@ -53980,7 +54308,7 @@ function moveRepairedItemsToOfficeStock() {
     alert("Select repaired item already received back to Office.");
     return;
   }
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   openOfficeDialogPage("repair");
 }
@@ -54248,6 +54576,10 @@ function saveNonGoldShelfEntry(event) {
     return;
   }
   const karat = safeLockerForPurity(data.karat || "18K");
+  const transactionBackup = {
+    safeItems: structuredClone(state.safeItems || []),
+    nonGoldAuditEvents: structuredClone(state.nonGoldAuditEvents || []),
+  };
   const itemId = crypto.randomUUID();
   const breakdown = { [materialType]: weight };
   const item = addSafeItem({
@@ -54288,12 +54620,19 @@ function saveNonGoldShelfEntry(event) {
     sourceId: itemId,
   });
   if (item) item.nonGoldAuditEventId = audit.id;
-  form.reset();
-  form.karat.value = karat;
-  saveState({
+  const saved = saveState({
+    alertOnFailure: true,
     context: `Non-Gold Shelf Stock In ${productionNonGoldMaterialLabel(materialType)} ${gram(weight)}`,
     changedStateKeys: ["safeItems", "nonGoldAuditEvents"],
   });
+  if (!saved) {
+    state.safeItems = transactionBackup.safeItems;
+    state.nonGoldAuditEvents = transactionBackup.nonGoldAuditEvents;
+    renderSafe();
+    return;
+  }
+  form.reset();
+  form.karat.value = karat;
   renderSafe();
   alert(`${productionNonGoldMaterialLabel(materialType)} ${gram(weight)} added to the ${karat} Non-Gold Shelf.`);
 }
@@ -54762,7 +55101,7 @@ function meltProductionReturnSafeItem(itemId = "") {
       reference: `${item.returnProductionNo || "Returned item"} dismantled; ${nonGoldText} recovered to ${item.locker} shelf`,
     });
   }
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   alert(`${item.returnProductionNo || "Returned item"} dismantled.\nGold ${gram(goldWeight)} issued to Melting.\nRecovered non-gold ${gram(item.nonGoldWeight)} saved in ${recovered.length} shelf entr${recovered.length === 1 ? "y" : "ies"}.`);
 }
@@ -56790,7 +57129,7 @@ function saveFactoryLedgerEdit(event) {
   }
   if (oldEntry.sourceType !== "bill") updateFactoryEntryStockPosting(oldEntry, newEntry);
   state.factoryLedger[index] = newEntry;
-  saveState();
+  if (!saveBusinessState()) return;
   render();
   document.getElementById("factory-entry-dialog").close();
 }
@@ -57624,12 +57963,16 @@ function renderMelting() {
 
 function renderMeltingActionButtons(item) {
   const isReceived = (item.status || "Issued") === "Received";
+  const lockMessage = meltingBatchEditLockMessage(item);
+  const locked = Boolean(lockMessage);
+  const disabled = locked ? "disabled" : "";
+  const title = locked ? `title="${escapeHtml(lockMessage)}"` : "";
   return `
     <div class="row-actions melting-actions">
       <button class="ghost-button" type="button" onclick="openMeltingView('${item.id}')">View</button>
-      <button class="ghost-button" type="button" onclick="openMeltingIssueEdit('${item.id}')">Edit Issue</button>
-      <button type="button" onclick="openMeltingReceive('${item.id}')">${isReceived ? "Edit Receive" : "Receive"}</button>
-      <button class="delete-btn" type="button" onclick="deleteMeltingEntry('${item.id}')">Delete</button>
+      <button class="ghost-button" type="button" onclick="openMeltingIssueEdit('${item.id}')" ${disabled} ${title}>Edit Issue</button>
+      <button type="button" onclick="openMeltingReceive('${item.id}')" ${disabled} ${title}>${isReceived ? "Edit Receive" : "Receive"}</button>
+      <button class="delete-btn" type="button" onclick="deleteMeltingEntry('${item.id}')" ${disabled} ${title}>Delete</button>
     </div>
   `;
 }
@@ -59197,6 +59540,11 @@ function applyProductionStoneWeightToTransfer() {
 function openMeltingReceive(meltingId) {
   const melting = findById("melting", meltingId);
   if (!melting) return;
+  const lockMessage = meltingBatchEditLockMessage(melting);
+  if (lockMessage) {
+    alert(lockMessage);
+    return;
+  }
   const form = document.getElementById("melting-receive-form");
   const breakup = melting.receiveBreakup || {};
   const defaultItemWeight = Number(melting.receivedWeight || melting.finalWeight || 0);
@@ -59240,6 +59588,11 @@ function openMeltingReceive(meltingId) {
 function openMeltingIssueEdit(meltingId) {
   const melting = findById("melting", meltingId);
   if (!melting) return;
+  const lockMessage = meltingBatchEditLockMessage(melting);
+  if (lockMessage) {
+    alert(lockMessage);
+    return;
+  }
   openOperationPage("melting", "conversion");
   const form = document.getElementById("melting-form");
   form.meltingId.value = melting.id;

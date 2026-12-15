@@ -1,0 +1,29 @@
+KHUSHALI JEWELLS MANUFACTURING ERP - V810
+
+PERFORMANCE AND RELIABILITY REPAIR
+
+- Issue Metal now lists every Job Card that still has a Pending PR item, including Mixed Job Cards.
+- Safe Locker sources use physical GW eligibility; final Net Gold and non-gold validation still happens before issue.
+- Job Card and source dropdowns reuse stable cached options instead of rebuilding on every input.
+- Incremental Supabase updates copy only changed collections and rerender only the active screen when relevant.
+- Full normalized Supabase startup now loads in small batches and yields between rebuild, reconciliation, and baseline-copy steps so the page remains responsive.
+- Bill-to-lot recovery now uses indexed lookups instead of repeatedly scanning every production lot.
+- Production Lots initially renders the newest 80 records and offers Load More instead of building thousands of rows at once.
+- Ordinary saves compare only the state collections relevant to the open ERP page.
+- Failed local saves restore the last confirmed local state and discard the failed cloud mutation journal.
+- Deletions restore the record when persistence fails; Design image files are removed only after the record save succeeds.
+- Received melting/casting batches are locked against edit/delete after downstream stock is consumed.
+- Dashboard and Fine Sheet use the same physical department holding source.
+- Department reconciliation warnings are visible again.
+- Dashboard shows the verified cloud revision, cloud time, and queued change count.
+
+VERIFIED PERFORMANCE
+
+- Fresh local navigation completed in about 3.6 seconds during the live-cloud test.
+- The login screen remained interactive during cloud loading (about 0.55 second response during bootstrap).
+- After synchronization the response check completed in about 0.07 second and showed Saved & Synced.
+
+DATA SAFETY
+
+- Existing Job Cards, Bills, Designs, stone data, stock, history, and Supabase rows are unchanged.
+- No Supabase SQL change is required for this release.

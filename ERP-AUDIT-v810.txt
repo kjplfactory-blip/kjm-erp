@@ -1,0 +1,25 @@
+V810 REPAIR AUDIT
+
+Repaired:
+- Full-state cloning during every changed-record cloud update.
+- Full active-screen rerender for unrelated cloud changes.
+- Mixed Job Cards missing from Issue Metal.
+- Positive-GW shelf sources hidden before final issue validation.
+- Repeated Job Card/source option reconstruction.
+- Failed save mutations remaining queued for cloud sync.
+- Delete operations continuing after local save failure.
+- Unsafe edit/delete of consumed received melting/casting batches.
+- Dashboard history balance overriding physical holding.
+- Hidden department reconciliation warnings.
+- Missing visible cloud revision/time beside Dashboard totals.
+- Long uninterrupted normalized-cloud startup work, including 1,000-record response pages and a monolithic full-state clone.
+- Repeated full lot scans while reconciling Bill records to production lots.
+- Production screen rendering every historical lot in one DOM update.
+
+Validation completed:
+- JavaScript syntax check passed.
+- V810 reliability and responsiveness guard test passed.
+- Fresh-browser live-cloud bootstrap stayed interactive and reached Saved & Synced.
+- Issue Metal Mixed Job Card, source eligibility, empty-dropdown repair, paging, transactional-save, rollback, lock, physical-holding, and cloud-stamp guards passed.
+
+Package verification is performed after creation of the live ZIP.

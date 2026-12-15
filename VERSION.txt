@@ -1,4 +1,162 @@
 KHUSHALI JEWELLS MANUFACTURING
+App version: v810
+Updated: 2026-12-15 IST
+
+V810 PERFORMANCE, SYNC AND TRANSACTION SAFETY
+- Issue Metal includes Mixed Job Cards whenever a PR item is still Pending.
+- Safe source eligibility uses physical GW and keeps final composition validation at submit.
+- Changed-record Supabase updates use copy-on-write and relevant-screen rendering.
+- Saves compare only collections relevant to the open screen.
+- Failed saves and deletions restore the last confirmed local ERP state.
+- Consumed received melting/casting batches cannot be edited or deleted.
+- Dashboard and Fine Sheet share physical department holdings with visible reconciliation warnings.
+- Dashboard shows cloud revision/time and queued changes.
+- Existing ERP data is unchanged and no Supabase SQL update is required.
+
+Previous release:
+KHUSHALI JEWELLS MANUFACTURING
+App version: v809
+Updated: 2026-12-15 IST
+
+V809 FAST OPERATIONS AND RESPONSIVE LARGE DATA SCREENS
+- Reuses validated stock, production, office and transfer summaries until ERP data changes.
+- Bills now show 75 records per page, keeping pending bills first while avoiding very large tables.
+- Department IN and OUT transfer histories now show 100 records per page with Previous and Next controls.
+- Customer, design, department, pending Job Card and active-lot dropdown options are cached and rebuilt only after relevant data changes.
+- Bill draft saves are grouped more efficiently and no longer recalculate the Fine Sheet snapshot for every field edit.
+- Open Bill stone checks now react to Job Card stone changes instead of rescanning all Bill rows every 1.5 seconds.
+- Dashboard pending work is bounded to the newest 120 Job Cards and reuses the same calculated totals across the screen.
+- The PDF workbook library loads only when a combined Packing List PDF is requested, reducing initial download and startup work.
+- Existing Job Cards, Bills, stock, Designs, stone entries, production history and Supabase data remain unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v806
+Updated: 2026-12-12 IST
+
+V806 GOLD ISSUE PRODUCTION TARGET AND FASTER JOB BAG
+- Order Received is stored as the Job Card creation date and shown in Job Card status.
+- New Gold Issues record their issue date, issued GW and a separate seven-calendar-day production target.
+- Pending Job Cards clearly show Gold Not Issued; issued cards show days remaining or overdue until completion.
+- Customer delivery Due Date remains separate from the internal seven-day production target.
+- Existing previously issued Job Cards remain unchanged and are not given a new artificial target.
+- Job Bag printing removes the design image and all reserved image space.
+- Job and item details move into the former image area; stone and moti details receive the remaining full width and height.
+- Stone detail text remains at normal size and only shrinks when the rows genuinely overflow.
+- Each visible QR code now has its corresponding PR number beside it.
+- Job Bag generation no longer loads design images or creates extra full-image pages, reducing print delay and browser memory use.
+- Production tracking is calculated from the existing indexed Job Card lot data; no new background scan or polling was added.
+- Existing Job Cards, Bills, stock, Design Master, Stone Library and production history remain unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+KHUSHALI JEWELLS MANUFACTURING
+App version: v804
+Updated: 2026-12-12 IST
+
+V804 CLEAN CATEGORY MASTER AND LIVE JOB ORDER SUBCATEGORIES
+- Design numbers, design names and historical Job Order labels are no longer detected as Subcategories.
+- Known child records are merged into their parent Category, such as CME into CM.
+- Category Master is now the source of truth for all new Job Order Subcategory and combination options.
+- Added, renamed or removed Subcategories refresh the open Create Job Order form immediately.
+- Designs saved under child codes remain searchable through their parent Category.
+- Existing Job Cards, PR items, Bills, Designs, stone entries and production history remain unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+KHUSHALI JEWELLS MANUFACTURING
+App version: v803
+Updated: 2026-12-12 IST
+
+V803 JOB ORDER CATEGORY UPDATE SELF-REPAIR
+- Fixed Category dropdowns that could stop working for some logins after an ERP update.
+- The app now verifies that the main ERP and Category Master modules belong to the same version.
+- A mixed or partially cached update automatically reloads with a unique fresh-file address.
+- An open Create Job Order form automatically refreshes its Category and Subcategory controls after cloud data arrives.
+- Returning to the tab or opening Create Job Order also checks and repairs stale dropdown options.
+- Current selections and saved ERP data are preserved; clearing website data is not required.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v802
+Updated: 2026-12-12 IST
+
+V802 CATEGORY / SUBCATEGORY MASTER AND PARTY ORDER TRACE
+- Design / PR Trace now has separate Product Trace, Party Order Search, and Category Master screens.
+- Existing ERP categories and subcategories are detected and shown automatically.
+- Owner and Manager can add, rename, or remove active Category Master subcategories.
+- Category Master changes automatically appear during new Job Card creation.
+- Select All Subcategories expands each selected subcategory into its own PR item.
+- Party search shows active, completed, and split Job Cards with PR, due date, department, status, and Bill details.
+- Existing Job Cards and historical PR items remain unchanged.
+- No Supabase SQL change is required.
+
+Previous release:
+App version: v801
+Updated: 2026-12-11 IST
+
+V795 COMPLETE PRINT AND QR REPAIR
+- Fixed the QR cache error that stopped duplicate Bill tags from opening the print dialog.
+- QR canvases are frozen as stable PNG images before every Job Bag, Transfer Bag, PR QR, Bill tag, and Hallmark tag print.
+- All print routes now wait for QR images, design images, logos, and fonts before opening print preview.
+- A4 and A6 Bill tag printing works for current, previous, and reference Bills.
+- Job Card Bag printing keeps its A4/A6 layout, stone table, design image, full-image page, and scannable QR.
+- Bill, Packing List, Catalogue, and individual PR QR printing use the same print-ready protection.
+- Existing ERP records and Supabase schema are unchanged.
+- No SQL update is required.
+
+Previous release:
+App version: v794
+Updated: 2026-12-09 IST
+
+V794 PREVIOUS BILL TAG PRINT REPAIR
+- Previous and reference Bills print from their saved Bill item snapshots.
+- The Tag buttons no longer use an empty or older Bill copy embedded in the production lot.
+- Historical Bills with a valid linked Job item can rebuild a printable tag when the saved item list is absent.
+- Single-Bill and Multi-Bill A4/A6 tag printing use the same resolved historical Bill record.
+- Discarded and QC failed/rejected items remain excluded.
+- Finalized historical Bill weights are not recalculated from the current Stone Master.
+- Existing ERP records and Supabase schema are unchanged.
+- No SQL update is required.
+
+Previous release:
+App version: v793
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v793
+Updated: 2026-12-09 IST
+
+V793 TAG AND QR PRINT REPAIR
+- Saved Bill items can print tags without waiting for QC OK, Office, or Factory Out.
+- Discarded and QC failed/rejected items remain excluded.
+- QR validation and browser printing now run in one direct print path.
+- The delayed QR/image promise that could leave tag printing unresponsive was removed.
+- Single-Bill and Multi-Bill A4/A6 tag printing use the same corrected logic.
+- Existing ERP records and Supabase schema are unchanged.
+- No SQL update is required.
+
+Previous release:
+App version: v792
+
+KHUSHALI JEWELLS MANUFACTURING
+App version: v792
+Updated: 2026-12-09 IST
+
+V792 TAG PRINT REPAIR
+- QC OK Bill items can print tags before Office transfer or Factory Out.
+- Discarded items remain excluded.
+- Single-Bill and Multi-Bill tag screens use the same corrected rule.
+- Empty output and QR generation failures now show clear messages.
+- Final Bill and Packing List rules remain unchanged.
+- Existing ERP records and Supabase schema are unchanged.
+- No SQL update is required.
+
+Previous release:
+App version: v791
+
+KHUSHALI JEWELLS MANUFACTURING
 App version: v783
 Updated: 2026-12-01 IST
 
@@ -3547,3 +3705,62 @@ APP v786 - 05 DECEMBER 2026
 - KNOWN CASTING AND SETTING SOURCE LINKS REMAIN RECORDED FOR AUDIT.
 - SINGLE-BILL AND MULTIPLE-BILL FACTORY OUT USE THE SAME CORRECTED RULE.
 - NO SUPABASE SQL CHANGE REQUIRED.
+APP v787 - 07 DECEMBER 2026
+- ADDED A SEPARATE DESIGN / PR TRACE SEARCH TAB.
+- SEARCHING AN EXACT PR HIGHLIGHTS THAT ITEM AND SHOWS EVERY PR USING THE SAME DESIGN.
+- SEARCHING A DESIGN SHOWS ACTIVE, COMPLETED, BILLED, OFFICE AND RETURNED ITEMS TOGETHER.
+- EACH RESULT SHOWS JOB, CUSTOMER, SUB-ITEM, CURRENT STAGE, WEIGHTS, STONES AND FITTING ACCESSORIES.
+- FINAL ITEM WEIGHTS AND CURRENT COMPLETE-LOT WEIGHTS ARE DISPLAYED SEPARATELY.
+- THE SEARCH IS READ-ONLY, RESPONSIVE AND OPTIMIZED FOR LARGE ORDER HISTORIES.
+- NO SUPABASE SQL CHANGE REQUIRED.
+APP v788 - 08 DECEMBER 2026
+- A4 TAG PRINTING NOW MATCHES A 40-LABEL SHEET IN AN EXACT 4 X 10 GRID.
+- EACH A4 LABEL CELL IS 52.5 MM WIDE X 29.7 MM HIGH.
+- EACH TAG USES A 50.5 MM X 27.7 MM SAFE CONTENT AREA CENTERED INSIDE ITS LABEL.
+- A4 HAS NO PAGE MARGIN, HEADER, FOOTER, ROW GAP OR COLUMN GAP.
+- A6 TAG PRINTING AND ALL ERP DATA/CALCULATION LOGIC ARE UNCHANGED.
+- NO SUPABASE SQL CHANGE REQUIRED.
+APP v789 - 09 DECEMBER 2026
+- ALL ACTIVE CASTING ITEMS ARE PRESENTED AS ONE COMBINED CASTING POOL PER KARAT.
+- ISSUE GOLD DEFAULTS TO THE MATCHING KARAT POOL AND DEDUCTS THE ENTERED GW FROM THE COMBINED BALANCE.
+- ROSE, WHITE, YELLOW, 2-TONE, 3-TONE AND MIXED CASTING ROWS ARE NOT SELECTED INDIVIDUALLY DURING ISSUE GOLD.
+- SAFE LOCKER SHOWS THE COMBINED POOL TOTAL FIRST AND RETAINS EVERY ORIGINAL CASTING ADDITION BELOW FOR AUDIT.
+- JOB CARD COLOUR REMAINS THE ORDER COLOUR AND IS NOT REPLACED BY A POOLED SOURCE COLOUR.
+- RETURN TO ISSUE GOLD RESTORES THE EXACT PRE-ISSUE CASTING SOURCE SNAPSHOTS.
+- EXISTING ERP DATA AND SUPABASE STRUCTURE ARE PRESERVED. NO SQL CHANGE IS REQUIRED.
+v790 - QR-only PR items and tags with self-contained scan details (2026-12-09)
+
+v791 - Combined shelf-pool Issue Gold composition repair (2026-12-09)
+- Combined SHELF pools now allocate Net Gold, embedded Stone, external Stone, and other non-gold without double-counting GW.
+- Component-only source rows with zero gold can move with the same pooled issue.
+- Multi-row shelf issues are atomic and restore every source row when validation fails.
+- Failed issue messages now show Stone and Other Non-Gold separately.
+- Existing inventory and production records are unchanged; no SQL update is required.
+- Removed printed Code128 barcodes from PR item views, job bags, bill tags, hallmark tags, office item views, and transfer bags.
+- QR scan displays item details directly on a normal phone camera without opening the ERP.
+- QR data includes PR, design, job, bill, customer, purity, colour, size, GW, net weight, stone, stone pieces, BB, moti, MOP, spring, other non-gold, and fitting details when available.
+- Enlarged printed tag QR areas for reliable phone scanning while keeping the existing A4 and A6 tag sizes.
+- Added QR image caching so duplicate and multi-bill tag printing remains responsive.
+
+APP v796 - 10 DECEMBER 2026
+- ADDED AN AUTOMATIC DAILY CUSTOMER ORDER STATUS PDF AT 6:45 PM.
+- THE REPORT RUNS ONLY WHILE AN OWNER LOGIN IS ACTIVE.
+- PENDING CUSTOMER JOB CARDS ARE SORTED BY DUE DATE; KJPL-STOCK AND BILLED/COMPLETED JOBS ARE EXCLUDED.
+- THE PDF SHOWS PRIORITY, JOB CARD, CUSTOMER, ITEM COUNT, CATEGORY, CURRENT STAGE, DUE DATE AND DELIVERY STATUS.
+- THE REPORT DOWNLOADS ONCE PER DATE AND ITS SMALL AUDIT RECORD SYNCS WITH THE ERP STATE.
+- IF THE ERP WAS CLOSED AT REPORT TIME, THE OWNER'S NEXT LOGIN DOWNLOADS THE MISSED REPORT.
+- NO SUPABASE SQL CHANGE REQUIRED.
+KHUSHALI JEWELLS MANUFACTURING ERP
+App version: v805
+Updated: 12 December 2026
+
+V805 FULL ERP PERFORMANCE RELEASE
+- Login no longer renders the complete hidden Dashboard before authentication.
+- Dashboard Job Order status uses one indexed Bill lookup instead of rescanning every Lot for every PR item.
+- Office status lookup is indexed once per render.
+- Active Bills, active Lots, pending Job Orders and recent transfers are reused within the same render.
+- Authoritative cloud loads skip an unnecessary full-state JSON comparison.
+- Category Master cleanup and Job Order category refresh run only on their relevant screens.
+- Automatic Category Master cleanup writes were removed from ordinary Dashboard renders.
+- Existing ERP data and business calculations are unchanged.
+- No Supabase SQL change is required.

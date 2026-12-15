@@ -1,0 +1,11 @@
+DEPLOY V810
+
+1. Upload every file and folder from KHUSHALI-JEWELLS-ERP-v810-LIVE to the existing GitHub repository.
+2. Replace the older files when GitHub asks.
+3. Wait for GitHub Pages deployment to finish.
+4. Open the ERP with ?_erp_version=810 and refresh once.
+5. Confirm the login screen shows APP V810.
+6. After login, confirm Dashboard shows the cloud revision/time and Sync is live.
+
+Do not upload the local pre-upgrade backup folder. It is only for recovery on this laptop.
+

@@ -1619,6 +1619,21 @@ form.active-operation-page,
   grid-column: span 2;
 }
 
+.dashboard-cloud-state {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  color: #35647f;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.dashboard-cloud-state.pending {
+  color: #9a5b00;
+}
+
 .metric-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -25501,4 +25516,13 @@ body:not(.printing-order):not(.printing-single-item):not(.printing-bill):not(.pr
   .job-bag-print-choice-grid label {
     min-height: 66px;
   }
+}
+.production-lots-more-row td {
+  padding: 14px;
+  text-align: center;
+}
+
+.production-lots-more-row td > span {
+  margin-right: 12px;
+  font-weight: 700;
 }
