@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v808";
+const APP_VERSION = "v809";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -479,6 +479,9 @@ const designImageCloudPending = new Map();
 const designImageUnsyncedIds = new Set();
 let designThumbnailObserver = null;
 let activeRenderCache = null;
+let performanceCacheEpoch = 1;
+const performanceDerivedCache = new Map();
+let ordersDataRevision = 1;
 const stateCollectionLookupCache = new Map();
 const selectOptionHtmlCache = new WeakMap();
 let readOnlyControlsApplied = false;
@@ -606,6 +609,12 @@ let customerJobOrderPage = 1;
 let customerJobOrderViewMode = "all";
 const jobOrderPageSize = 75;
 let transferHistoryRenderLimit = 200;
+let billListPage = 1;
+const billListPageSize = 75;
+let departmentTransferInPage = 1;
+let departmentTransferOutPage = 1;
+let departmentTransferOpenName = "";
+const departmentTransferPageSize = 100;
 let selectedStoneChartFiles = [];
 let stoneEntryReturnContext = null;
 let stoneCropReturnContext = null;
@@ -3445,7 +3454,10 @@ document.getElementById("cancel-complete").addEventListener("click", () => {
   document.getElementById("complete-dialog").close();
 });
 
-document.getElementById("bill-search").addEventListener("input", debounceInput(renderBills));
+document.getElementById("bill-search").addEventListener("input", debounceInput(() => {
+  billListPage = 1;
+  renderBills();
+}));
 document.getElementById("open-manual-wip-billing").addEventListener("click", openManualWipBillingDialog);
 document.getElementById("close-manual-wip-billing").addEventListener("click", closeManualWipBillingDialog);
 document.getElementById("cancel-manual-wip-billing").addEventListener("click", closeManualWipBillingDialog);
@@ -3805,8 +3817,8 @@ function isReferenceOnlyFactoryLedgerEntry(entry = {}) {
 }
 
 function activeOperationalBills(sourceState = state) {
-  if (sourceState === state && activeRenderCache) {
-    return renderCachedValue("activeOperationalBills", () =>
+  if (sourceState === state) {
+    return performanceCachedValue("activeOperationalBills", () =>
       (state.bills || []).filter((bill) => !isReferenceOnlyBill(bill))
     );
   }
@@ -3814,8 +3826,8 @@ function activeOperationalBills(sourceState = state) {
 }
 
 function activeOperationalLots(sourceState = state) {
-  if (sourceState === state && activeRenderCache) {
-    return renderCachedValue("activeOperationalLots", () =>
+  if (sourceState === state) {
+    return performanceCachedValue("activeOperationalLots", () =>
       (state.lots || []).filter((lot) => !isReferenceOnlyBillLot(lot))
     );
   }
@@ -7179,6 +7191,7 @@ function prunePendingSyncMutations(savedSerial) {
 }
 
 function saveState(options = {}) {
+  invalidatePerformanceDerivedCache();
   stateLoadedFromFallback = false;
   delete state.cloudRecoveryRequired;
   const fineSheetSnapshotsBeforeSave = state.fineSheetSnapshots;
@@ -7199,6 +7212,7 @@ function saveState(options = {}) {
   stampCurrentAppVersion(state);
   rememberFactoryResetMarker(stateFactoryResetAt(state));
   let changeAnalysis = analyzeSyncStateChanges(lastLocallyPersistedState, state, requestedKeys);
+  if (changeAnalysis.changedKeys.has("orders")) ordersDataRevision += 1;
   const tombstonesChanged = supabaseIncrementalSyncAvailable === true
     ? false
     : captureSyncDeletionTombstones(lastLocallyPersistedState, state, changeAnalysis);
@@ -7221,6 +7235,7 @@ function saveState(options = {}) {
 }
 
 function saveStateLocalOnly(options = {}) {
+  invalidatePerformanceDerivedCache();
   stateLoadedFromFallback = false;
   delete state.cloudRecoveryRequired;
   const fineSheetSnapshotsBeforeSave = state.fineSheetSnapshots;
@@ -7235,6 +7250,7 @@ function saveStateLocalOnly(options = {}) {
   stampCurrentAppVersion(state);
   rememberFactoryResetMarker(stateFactoryResetAt(state));
   let changeAnalysis = analyzeSyncStateChanges(lastLocallyPersistedState, state);
+  if (changeAnalysis.changedKeys.has("orders")) ordersDataRevision += 1;
   const tombstonesChanged = supabaseIncrementalSyncAvailable === true
     ? false
     : captureSyncDeletionTombstones(lastLocallyPersistedState, state, changeAnalysis);
@@ -14645,6 +14661,19 @@ function renderCachedValue(key, factory) {
   return value;
 }
 
+function invalidatePerformanceDerivedCache() {
+  performanceCacheEpoch += 1;
+  performanceDerivedCache.clear();
+}
+
+function performanceCachedValue(key, factory) {
+  const cached = performanceDerivedCache.get(key);
+  if (cached && cached.epoch === performanceCacheEpoch && cached.state === state) return cached.value;
+  const value = factory();
+  performanceDerivedCache.set(key, { epoch: performanceCacheEpoch, state, value });
+  return value;
+}
+
 function collectionLookup(collection, items = []) {
   const firstId = items[0]?.id || "";
   const lastId = items.at(-1)?.id || "";
@@ -18352,6 +18381,10 @@ function metalSafeMovementSign(movement = {}) {
 }
 
 function metalSafeBalances() {
+  return performanceCachedValue("metalSafeBalances", metalSafeBalancesUncached);
+}
+
+function metalSafeBalancesUncached() {
   return (state.metalSafeMovements || []).reduce((balances, movement) => {
     const purity = normalizeMetalSafePurity(movement.purity);
     const current = balances[purity] || { purity, weight: 0, fineGold: 0 };
@@ -19949,6 +19982,10 @@ function openingLooseNonGoldInsideGrossPositionsV687(allocation = trackedNonGold
 }
 
 function factoryPhysicalStock() {
+  return performanceCachedValue("factoryPhysicalStock", factoryPhysicalStockUncached);
+}
+
+function factoryPhysicalStockUncached() {
   const parts = {
     metal: blankFactoryStockPart("Metal Safe"),
     shelf: blankFactoryStockPart("Safe Locker Items"),
@@ -20778,17 +20815,17 @@ function deleteMeltingEntry(meltingId) {
 }
 
 function finishedStock() {
-  return state.lots.filter((lot) => !isReferenceOnlyBillLot(lot)).reduce((total, lot) => {
+  return performanceCachedValue("finishedStock", () => state.lots.filter((lot) => !isReferenceOnlyBillLot(lot)).reduce((total, lot) => {
     if (lot.productionStockWeight !== undefined) return total + Number(lot.productionStockWeight || 0);
     return total + Number(lot.finishedWeight || 0);
-  }, 0);
+  }, 0));
 }
 
 function officeStockWeight() {
-  return officeItems().reduce((total, { item }) => {
+  return performanceCachedValue("officeStockWeight", () => officeItems().reduce((total, { item }) => {
     if (item.saleStatus === "Sold") return total;
     return total + Number(item.netWeight || item.finalGw || 0);
-  }, 0);
+  }, 0));
 }
 
 function isFactoryOutBillItem(item = {}) {
@@ -20803,9 +20840,9 @@ function billProductionStockWeight(bill = {}) {
 }
 
 function workInProgress() {
-  return state.lots
+  return performanceCachedValue("workInProgress", () => state.lots
     .filter(factoryStockHoldingLot)
-    .reduce((total, lot) => total + lot.issuedWeight, 0);
+    .reduce((total, lot) => total + lot.issuedWeight, 0));
 }
 
 async function removeItem(collection, id) {
@@ -32326,6 +32363,10 @@ function productionNonGoldDirectDepartmentEntries() {
 }
 
 function productionNonGoldDirectDepartmentBalances() {
+  return performanceCachedValue("productionNonGoldDirectDepartmentBalances", productionNonGoldDirectDepartmentBalancesUncached);
+}
+
+function productionNonGoldDirectDepartmentBalancesUncached() {
   const rows = new Map();
   productionNonGoldDirectDepartmentEntries().forEach(({ issue }) => {
     const department = issue.department || dashboardDepartmentNameFromId(issue.departmentId) || "Unassigned";
@@ -36415,16 +36456,17 @@ function renderSelects(view = activeViewId() || "dashboard") {
   if (needsDesignCategories) renderDesignCategoryDatalist();
 
   if (["orders", "billing"].includes(view)) {
-    const customerOptions = state.customers
+    const customerOptions = performanceCachedValue("selectOptions:customers", () => state.customers
       .map((customer) => `<option value="${customer.id}">${escapeHtml(customer.name)}</option>`)
-      .join("");
+      .join(""));
+    const customerLookup = collectionLookup("customers", state.customers);
     document.querySelectorAll('select[name="customerId"]').forEach((select) => {
       const selected = select.value;
       setSelectOptions(
         select,
         customerOptions || '<option value="">Add a customer first</option>',
         selected,
-        (value) => state.customers.some((customer) => customer.id === value),
+        (value) => customerLookup.has(value),
       );
     });
   }
@@ -36432,21 +36474,23 @@ function renderSelects(view = activeViewId() || "dashboard") {
   if (view === "orders") renderCreateOrderCustomerMatches();
 
   if (view === "orders") {
-    const designOptions = renderDesignOptions();
+    const designOptions = performanceCachedValue("selectOptions:designs", renderDesignOptions);
+    const designLookup = collectionLookup("designs", state.designs);
     document.querySelectorAll('select[name="designId"]').forEach((select) => {
       const selected = select.value;
-      setSelectOptions(select, designOptions, selected, (value) => state.designs.some((design) => design.id === value));
-      if (selected && !state.designs.some((design) => design.id === selected)) select.value = "";
+      setSelectOptions(select, designOptions, selected, (value) => designLookup.has(value));
+      if (selected && !designLookup.has(selected)) select.value = "";
     });
   }
 
   if (["orders", "production"].includes(view)) {
     const needsKarigarOptions = view === "orders" || ["issue", "non-gold"].includes(productionPage);
     const karigarOptions = needsKarigarOptions
-      ? state.karigars
+      ? performanceCachedValue("selectOptions:karigars", () => state.karigars
         .map((karigar) => `<option value="${karigar.id}">${escapeHtml(karigar.name)} - ${escapeHtml(departmentProcessText(karigar))}</option>`)
-        .join("")
+        .join(""))
       : "";
+    const karigarLookup = collectionLookup("karigars", state.karigars);
     if (needsKarigarOptions) {
       const selector = view === "production" ? '#production-form select[name="karigarId"]' : 'select[name="karigarId"]';
       document.querySelectorAll(selector).forEach((select) => {
@@ -36455,17 +36499,17 @@ function renderSelects(view = activeViewId() || "dashboard") {
           select,
           karigarOptions || '<option value="">Add a department first</option>',
           selected,
-          (value) => state.karigars.some((karigar) => karigar.id === value),
+          (value) => karigarLookup.has(value),
         );
       });
     }
 
     if (view === "production" && productionPage === "issue") {
-      const pendingJobs = groupedJobOrders().filter((job) => job.status === "Pending");
-      const orderOptions = pendingJobs.map((job) => {
+      const pendingJobs = performanceCachedValue("selectOptions:pendingJobs", () => groupedJobOrders().filter((job) => job.status === "Pending"));
+      const orderOptions = performanceCachedValue("selectOptions:pendingJobsHtml", () => pendingJobs.map((job) => {
         const details = `${job.jobNumber} - ${job.customer || "-"} - ${job.orders.length} item${job.orders.length > 1 ? "s" : ""} - ${job.categories}`;
         return `<option value="${escapeHtml(job.jobNumber)}">${escapeHtml(details)}</option>`;
-      }).join("");
+      }).join(""));
       document.querySelectorAll('#production-form select[name="jobNumber"]').forEach((select) => {
         const selected = select.value;
         select.innerHTML = orderOptions ? `<option value="">Select job card</option>${orderOptions}` : '<option value="">No open job cards</option>';
@@ -36477,23 +36521,24 @@ function renderSelects(view = activeViewId() || "dashboard") {
     }
 
     if (view === "production" && productionPage === "non-gold") {
-      const activeLotOptions = (state.lots || [])
-        .filter((lot) => lot.status !== "Completed")
+      const activeLots = performanceCachedValue("selectOptions:activeLots", () => (state.lots || []).filter((lot) => lot.status !== "Completed"));
+      const activeLotOptions = performanceCachedValue("selectOptions:activeLotsHtml", () => activeLots
         .map((lot) => {
           const purity = lot.metalPurity || getLotOrders(lot)[0]?.purity || "18K";
           const details = `${lot.number} - ${lot.orderNumber || "-"} - ${lot.currentDepartment || lot.karigarName || "-"} - ${purity}`;
           return `<option value="${escapeHtml(lot.id)}">${escapeHtml(details)}</option>`;
         })
-        .join("");
+        .join(""));
+      const activeLotIds = performanceCachedValue("selectOptions:activeLotIds", () => new Set(activeLots.map((lot) => lot.id)));
       document.querySelectorAll('#production-non-gold-form select[name="lotId"], #production-non-gold-remove-form select[name="lotId"]').forEach((select) => {
         const selected = select.value;
         select.innerHTML = activeLotOptions ? `<option value="">Direct department issue</option>${activeLotOptions}` : '<option value="">Direct department issue</option>';
-        select.value = (state.lots || []).some((lot) => lot.id === selected && lot.status !== "Completed") ? selected : "";
+        select.value = activeLotIds.has(selected) ? selected : "";
       });
       document.querySelectorAll('#production-non-gold-form select[name="departmentId"], #production-non-gold-remove-form select[name="departmentId"]').forEach((select) => {
         const selected = select.value;
         select.innerHTML = karigarOptions ? `<option value="">Select department</option>${karigarOptions}` : '<option value="">Add a department first</option>';
-        select.value = state.karigars.some((karigar) => karigar.id === selected) ? selected : "";
+        select.value = karigarLookup.has(selected) ? selected : "";
       });
       applyProductionNonGoldLotDefaults(document.getElementById("production-non-gold-form"));
       applyProductionNonGoldLotDefaults(document.getElementById("production-non-gold-remove-form"));
@@ -36507,13 +36552,14 @@ function renderSelects(view = activeViewId() || "dashboard") {
   }
 
   if (view === "safe") {
-    const karigarOptions = state.karigars
+    const karigarOptions = performanceCachedValue("selectOptions:karigars", () => state.karigars
       .map((karigar) => `<option value="${karigar.id}">${escapeHtml(karigar.name)} - ${escapeHtml(departmentProcessText(karigar))}</option>`)
-      .join("");
+      .join(""));
+    const karigarLookup = collectionLookup("karigars", state.karigars);
     document.querySelectorAll('#safe-issue-form select[name="departmentId"]').forEach((select) => {
       const selected = select.value;
       select.innerHTML = karigarOptions ? `<option value="">Select department</option>${karigarOptions}` : '<option value="">Add a department first</option>';
-      select.value = state.karigars.some((karigar) => karigar.id === selected) ? selected : "";
+      select.value = karigarLookup.has(selected) ? selected : "";
       renderSafeIssueProcessOptions(select.value);
     });
     const safeIssueForm = document.getElementById("safe-issue-form");
@@ -39220,7 +39266,7 @@ function renderDashboard() {
     groupedJobOrdersUncached((order) => !isCompletedOrder(order), "active")
   );
   document.getElementById("pending-orders-list").innerHTML = pendingOrders.length
-    ? pendingOrders.map(dashboardPendingOrderItem).join("")
+    ? pendingOrders.slice(0, 120).map(dashboardPendingOrderItem).join("")
     : '<div class="empty">No pending job orders.</div>';
 
   const transfers = recentDashboardTransfers();
@@ -48113,14 +48159,18 @@ function openSavedBillFromList(billId) {
 
 function renderBills() {
   const query = (document.getElementById("bill-search")?.value || "").toLowerCase();
-  const rows = billScreenEntries()
+  const entries = billScreenEntries()
     .filter(({ lot, bill }) => {
       const orders = lot
         ? billableOrdersForLot(lot, bill || {})
         : (bill?.items || []).map((item) => findById("orders", item.orderId)).filter(Boolean);
       const text = `${lot?.number || bill?.lotNumber || ""} ${lot?.orderNumber || bill?.jobNumber || ""} ${orders.map((order) => order.customer).join(" ")} ${bill?.billNo || ""}`.toLowerCase();
       return text.includes(query);
-    })
+    });
+  const pageCount = Math.max(1, Math.ceil(entries.length / billListPageSize));
+  billListPage = Math.max(1, Math.min(billListPage, pageCount));
+  const visibleEntries = entries.slice((billListPage - 1) * billListPageSize, billListPage * billListPageSize);
+  const rows = visibleEntries
     .map(({ lot, bill, detached }) => {
       const orders = lot
         ? billableOrdersForLot(lot, bill || {})
@@ -48156,6 +48206,29 @@ function renderBills() {
     })
     .join("");
   document.getElementById("bill-table").innerHTML = rows || tableEmpty(10, "No completed job cards available for billing.");
+  renderBillListPagination(entries.length, pageCount);
+}
+
+function renderBillListPagination(total, pageCount) {
+  const pagination = document.getElementById("bill-pagination");
+  if (!pagination) return;
+  if (total <= billListPageSize) {
+    pagination.innerHTML = total ? `<span>${total} Bill${total === 1 ? "" : "s"}</span>` : "";
+    return;
+  }
+  const firstVisible = ((billListPage - 1) * billListPageSize) + 1;
+  const lastVisible = Math.min(total, billListPage * billListPageSize);
+  pagination.innerHTML = `
+    <button type="button" class="ghost-button" onclick="changeBillListPage(${billListPage - 1})" ${billListPage <= 1 ? "disabled" : ""}>Previous</button>
+    <span>${firstVisible}-${lastVisible} of ${total} Bills / Page ${billListPage} of ${pageCount}</span>
+    <button type="button" class="ghost-button" onclick="changeBillListPage(${billListPage + 1})" ${billListPage >= pageCount ? "disabled" : ""}>Next</button>
+  `;
+}
+
+function changeBillListPage(page) {
+  billListPage = Math.max(1, Number(page) || 1);
+  renderBills();
+  document.getElementById("billing")?.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function renderOffice() {
@@ -50581,7 +50654,7 @@ function renderOfficeTeamSummary(items = officeItems()) {
 }
 
 function officeItems() {
-  return renderCachedValue("officeItems", () => state.lots.flatMap((lot) => {
+  return performanceCachedValue("officeItems", () => state.lots.flatMap((lot) => {
     const bill = billForLotRecord(lot);
     if (isReferenceOnlyBillLot(lot) || isReferenceOnlyBill(bill || {})) return [];
     if (!bill?.items?.length) return [];
@@ -50599,7 +50672,7 @@ function officeItems() {
 }
 
 function repairJobItems() {
-  return renderCachedValue("repairJobItems", () => state.lots.flatMap((lot) => {
+  return performanceCachedValue("repairJobItems", () => state.lots.flatMap((lot) => {
     const bill = billForLotRecord(lot);
     if (isReferenceOnlyBillLot(lot) || isReferenceOnlyBill(bill || {})) return [];
     if (!bill?.items?.length) return [];
@@ -52011,6 +52084,8 @@ function clearBillItemSearch() {
 
 let billDraftSaveTimer = null;
 let billStoneAutoSyncTimer = null;
+let billStoneAutoSyncOrdersRef = null;
+let billStoneAutoSyncOrderRevision = 0;
 let suppressBillDraftSaveOnClose = false;
 
 function billDraftForLot(lot = {}, bill = {}) {
@@ -52090,7 +52165,12 @@ function saveBillDraftNow(options = {}) {
   if (!Array.isArray(options.items)) syncOpenBillStoneEntries({ updateTotals: true });
   lot.billDraft = buildBillDraftRecord(lot, bill, options.items);
   lot.billDraftUpdatedAt = lot.billDraft.updatedAt;
-  const saved = saveState({ alertOnFailure: false, context: `${lot.number || "Bill"} draft` });
+  const saved = saveState({
+    alertOnFailure: false,
+    context: `${lot.number || "Bill"} draft`,
+    changedStateKeys: ["lots"],
+    skipFineSheetSnapshot: true,
+  });
   if (!saved) {
     setBillDraftStatus("Draft could not be saved on this laptop. Keep this Bill window open and try again.", "error");
     return false;
@@ -52107,7 +52187,7 @@ function scheduleBillDraftSave(options = {}) {
   if (!canPersistBillDraft(lot, bill)) return;
   cancelBillDraftSaveTimer();
   setBillDraftStatus("Saving this entry as a protected Bill draft...", "saving");
-  billDraftSaveTimer = setTimeout(() => saveBillDraftNow(), options.immediate ? 80 : 700);
+  billDraftSaveTimer = setTimeout(() => saveBillDraftNow(), options.immediate ? 250 : 1200);
 }
 
 function flushBillDraftSave() {
@@ -52157,18 +52237,25 @@ function syncOpenBillStoneEntries(options = {}) {
 function stopOpenBillStoneAutoSync() {
   if (billStoneAutoSyncTimer !== null) clearInterval(billStoneAutoSyncTimer);
   billStoneAutoSyncTimer = null;
+  billStoneAutoSyncOrdersRef = null;
+  billStoneAutoSyncOrderRevision = 0;
 }
 
 function startOpenBillStoneAutoSync() {
   stopOpenBillStoneAutoSync();
+  billStoneAutoSyncOrdersRef = state.orders;
+  billStoneAutoSyncOrderRevision = ordersDataRevision;
   billStoneAutoSyncTimer = setInterval(() => {
+    if (billStoneAutoSyncOrdersRef === state.orders && billStoneAutoSyncOrderRevision === ordersDataRevision) return;
+    billStoneAutoSyncOrdersRef = state.orders;
+    billStoneAutoSyncOrderRevision = ordersDataRevision;
     const changed = syncOpenBillStoneEntries({ updateTotals: true });
     if (!changed) return;
     const form = document.getElementById("bill-form");
     const lot = findById("lots", form?.lotId?.value || "");
     const bill = lot?.bill || (state.bills || []).find((entry) => entry.lotId === lot?.id) || {};
     if (canPersistBillDraft(lot, bill)) scheduleBillDraftSave({ immediate: true });
-  }, 1500);
+  }, 5000);
 }
 
 let pendingBillItemRemoval = null;
@@ -57970,6 +58057,10 @@ function sortTransferHistoryEntries(entries = []) {
 }
 
 function safeDepartmentTransferHistoryEntries() {
+  return performanceCachedValue("safeDepartmentTransferHistoryEntries", safeDepartmentTransferHistoryEntriesUncached);
+}
+
+function safeDepartmentTransferHistoryEntriesUncached() {
   const issues = (state.safeDepartmentIssues || []).flatMap((rawIssue) => {
     const item = rawIssue.safeItemId ? findById("safeItems", rawIssue.safeItemId) || {} : {};
     const issue = normalizeSafeDepartmentIssue(rawIssue, item);
@@ -58036,10 +58127,21 @@ function openDepartmentTransferHistory(departmentName) {
     departmentTextKey(summary.name) === departmentTextKey(requestedName)
   );
   const historyDepartmentName = exactSummary?.name || departmentTransferHistoryGroupName(requestedName);
+  if (departmentTextKey(departmentTransferOpenName) !== departmentTextKey(historyDepartmentName)) {
+    departmentTransferInPage = 1;
+    departmentTransferOutPage = 1;
+  }
+  departmentTransferOpenName = historyDepartmentName;
   dialog.dataset.departmentName = historyDepartmentName;
   const events = departmentTransferEvents().filter((event) => event.department === historyDepartmentName);
   const inRows = events.filter((event) => event.direction === "in");
   const outRows = events.filter((event) => event.direction === "out");
+  const inPageCount = Math.max(1, Math.ceil(inRows.length / departmentTransferPageSize));
+  const outPageCount = Math.max(1, Math.ceil(outRows.length / departmentTransferPageSize));
+  departmentTransferInPage = Math.max(1, Math.min(departmentTransferInPage, inPageCount));
+  departmentTransferOutPage = Math.max(1, Math.min(departmentTransferOutPage, outPageCount));
+  const visibleInRows = inRows.slice((departmentTransferInPage - 1) * departmentTransferPageSize, departmentTransferInPage * departmentTransferPageSize);
+  const visibleOutRows = outRows.slice((departmentTransferOutPage - 1) * departmentTransferPageSize, departmentTransferOutPage * departmentTransferPageSize);
   const summary = departmentTransferSummaryFromEvents(historyDepartmentName, events);
   document.getElementById("department-transfer-title").textContent = `${historyDepartmentName} Transfer History`;
   document.getElementById("department-transfer-summary").textContent =
@@ -58049,14 +58151,41 @@ function openDepartmentTransferHistory(departmentName) {
   document.getElementById("department-transfer-in-title").textContent = `IN To Department (${inRows.length})`;
   document.getElementById("department-transfer-out-title").textContent = `OUT From Department (${outRows.length})`;
   document.getElementById("department-transfer-in-table").innerHTML =
-    inRows.length ? inRows.map((event) => renderDepartmentTransferRow(event, "in")).join("") : tableEmpty(9, "No inward entries for this department.");
+    visibleInRows.length ? visibleInRows.map((event) => renderDepartmentTransferRow(event, "in")).join("") : tableEmpty(9, "No inward entries for this department.");
   document.getElementById("department-transfer-out-table").innerHTML =
-    outRows.length ? outRows.map((event) => renderDepartmentTransferRow(event, "out")).join("") : tableEmpty(9, "No outward entries for this department.");
+    visibleOutRows.length ? visibleOutRows.map((event) => renderDepartmentTransferRow(event, "out")).join("") : tableEmpty(9, "No outward entries for this department.");
+  renderDepartmentTransferPagination("in", inRows.length, departmentTransferInPage, inPageCount);
+  renderDepartmentTransferPagination("out", outRows.length, departmentTransferOutPage, outPageCount);
   const issueButton = document.getElementById("department-history-issue");
   const receiveButton = document.getElementById("department-history-receive");
   if (issueButton) issueButton.onclick = () => openSafeIssueToDepartment("", historyDepartmentName);
   if (receiveButton) receiveButton.onclick = () => openSafeDepartmentReceive("", historyDepartmentName);
   if (!dialog.open) dialog.showModal();
+}
+
+function renderDepartmentTransferPagination(direction, total, page, pageCount) {
+  const pagination = document.getElementById(`department-transfer-${direction}-pagination`);
+  if (!pagination) return;
+  if (total <= departmentTransferPageSize) {
+    pagination.innerHTML = total ? `<span>${total} ${direction.toUpperCase()} entr${total === 1 ? "y" : "ies"}</span>` : "";
+    return;
+  }
+  const firstVisible = ((page - 1) * departmentTransferPageSize) + 1;
+  const lastVisible = Math.min(total, page * departmentTransferPageSize);
+  pagination.innerHTML = `
+    <button type="button" class="ghost-button" onclick="changeDepartmentTransferPage('${direction}', ${page - 1})" ${page <= 1 ? "disabled" : ""}>Previous</button>
+    <span>${firstVisible}-${lastVisible} of ${total} / Page ${page} of ${pageCount}</span>
+    <button type="button" class="ghost-button" onclick="changeDepartmentTransferPage('${direction}', ${page + 1})" ${page >= pageCount ? "disabled" : ""}>Next</button>
+  `;
+}
+
+function changeDepartmentTransferPage(direction, page) {
+  const targetPage = Math.max(1, Number(page) || 1);
+  if (direction === "in") departmentTransferInPage = targetPage;
+  else departmentTransferOutPage = targetPage;
+  const dialog = document.getElementById("department-transfer-dialog");
+  const departmentName = dialog?.dataset?.departmentName || departmentTransferOpenName;
+  if (departmentName) openDepartmentTransferHistory(departmentName);
 }
 
 function refreshOpenDepartmentTransferHistory() {
@@ -58135,6 +58264,10 @@ function puritySortValue(value = "") {
 }
 
 function departmentTransferSummaries() {
+  return performanceCachedValue("departmentTransferSummaries", departmentTransferSummariesUncached);
+}
+
+function departmentTransferSummariesUncached() {
   const summaries = new Map();
   (state.karigars || []).forEach((department) => {
     const processes = departmentProcesses(department);
@@ -58210,6 +58343,10 @@ function ensureDepartmentTransferSummary(map, name) {
 }
 
 function departmentTransferEvents() {
+  return performanceCachedValue("departmentTransferEvents", departmentTransferEventsUncached);
+}
+
+function departmentTransferEventsUncached() {
   const events = [];
   let sortIndex = 0;
   activeOperationalLots().forEach((lot) => {
