@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v812";
+const APP_VERSION = "v813";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -82,7 +82,7 @@ const DESIGN_IMAGE_WIDTH = 1200;
 const DESIGN_IMAGE_HEIGHT = 1800;
 const DESIGN_IMAGE_JPEG_QUALITY = 0.74;
 const DESIGN_IMAGE_ASPECT_TEXT = "4x6";
-const IMAGE_PREVIEW_BATCH_SIZE = 8;
+const IMAGE_PREVIEW_BATCH_SIZE = 4;
 const DESIGN_IMAGE_CACHE_LIMIT = 96;
 const supabaseSettings = window.KJM_SUPABASE || {};
 const supabaseStateId = supabaseSettings.stateId || "khushali-jewells-main";
@@ -620,10 +620,10 @@ let activeJobOrderPage = 1;
 let completedJobOrderPage = 1;
 let customerJobOrderPage = 1;
 let customerJobOrderViewMode = "all";
-const jobOrderPageSize = 75;
+const jobOrderPageSize = 40;
 let transferHistoryRenderLimit = 200;
 let billListPage = 1;
-const billListPageSize = 75;
+const billListPageSize = 40;
 let departmentTransferInPage = 1;
 let departmentTransferOutPage = 1;
 let departmentTransferOpenName = "";
@@ -7367,7 +7367,6 @@ function businessStateKeysForView(view = activeViewId() || "") {
   return viewKeys[view] ? [...new Set(viewKeys[view])] : null;
 }
 function saveState(options = {}) {
-  invalidatePerformanceDerivedCache();
   stateLoadedFromFallback = false;
   delete state.cloudRecoveryRequired;
   const fineSheetSnapshotsBeforeSave = state.fineSheetSnapshots;
@@ -7395,6 +7394,7 @@ function saveState(options = {}) {
   stampCurrentAppVersion(state);
   rememberFactoryResetMarker(stateFactoryResetAt(state));
   let changeAnalysis = analyzeSyncStateChanges(lastLocallyPersistedState, state, requestedKeys, options.changedRecordIds || null);
+  invalidatePerformanceDerivedCache(changeAnalysis.changedKeys);
   if (changeAnalysis.changedKeys.has("orders")) ordersDataRevision += 1;
   const tombstonesChanged = supabaseIncrementalSyncAvailable === true
     ? false
@@ -7419,11 +7419,11 @@ function saveState(options = {}) {
   markLocalSyncDirty();
   supabaseLastLocalChangeAt = Date.now();
   queueSupabaseSave();
+  window.KJMPerformanceAcceleratorV813?.scheduleBackground(changeAnalysis.changedKeys, precomputePerformanceTotals);
   return true;
 }
 
 function saveStateLocalOnly(options = {}) {
-  invalidatePerformanceDerivedCache();
   stateLoadedFromFallback = false;
   delete state.cloudRecoveryRequired;
   const fineSheetSnapshotsBeforeSave = state.fineSheetSnapshots;
@@ -7449,6 +7449,7 @@ function saveStateLocalOnly(options = {}) {
       : null;
   if (requestedKeys && state.fineSheetSnapshots !== fineSheetSnapshotsBeforeSave) requestedKeys.add("fineSheetSnapshots");
   let changeAnalysis = analyzeSyncStateChanges(lastLocallyPersistedState, state, requestedKeys, options.changedRecordIds || null);
+  invalidatePerformanceDerivedCache(changeAnalysis.changedKeys);
   if (changeAnalysis.changedKeys.has("orders")) ordersDataRevision += 1;
   const tombstonesChanged = supabaseIncrementalSyncAvailable === true
     ? false
@@ -7472,6 +7473,7 @@ function saveStateLocalOnly(options = {}) {
   invalidateUniversalSearchIndexForChanges(changeAnalysis);
   markLocalSyncDirty();
   supabaseLastLocalChangeAt = Date.now();
+  window.KJMPerformanceAcceleratorV813?.scheduleBackground(changeAnalysis.changedKeys, precomputePerformanceTotals);
   return true;
 }
 
@@ -9138,6 +9140,8 @@ async function loadIncrementalSupabaseState(options = {}) {
   state = pendingSyncMutationsHasChanges()
     ? applyPendingSyncMutationsToCloud(incoming, pendingSyncMutations)
     : incoming;
+  invalidatePerformanceDerivedCache(changedStateKeys);
+  invalidateStateCollectionLookups(changedStateKeys);
   await yieldToErpScreen();
   if (["orders", "lots", "bills"].some((key) => changedCollections.has(key))) reconcileBillLotLinks(state);
   await yieldToErpScreen();
@@ -9176,7 +9180,14 @@ async function loadIncrementalSupabaseState(options = {}) {
       changedStateKeys: ["safeItems", "lots", "ledger", "safeSourceLedgerReconciliationV687At", "safeSourceLedgerReconciliationV687Rows", "centralNonGoldShelfVersion", "centralNonGoldShelfV688At"],
     });
   }
-  if (cloudChangesAffectView(activeViewId() || "dashboard", changedStateKeys)) render();
+  if (window.KJMPerformanceAcceleratorV813) {
+    window.KJMPerformanceAcceleratorV813.scheduleCloudRender(changedStateKeys, {
+      affectsView: (keys) => cloudChangesAffectView(activeViewId() || "dashboard", keys),
+      render: () => render({ view: activeViewId() || "dashboard", reason: "cloud" }),
+      renderCloudState: renderDashboardCloudState,
+      precompute: precomputePerformanceTotals,
+    });
+  } else if (cloudChangesAffectView(activeViewId() || "dashboard", changedStateKeys)) render();
   else renderDashboardCloudState();
   setSyncStatus("online", "Live Sync: Updated", `${rows.length} changed record${rows.length === 1 ? "" : "s"} loaded.`);
   return { handled: true, ok: true };
@@ -15150,17 +15161,107 @@ function renderCachedValue(key, factory) {
   return value;
 }
 
-function invalidatePerformanceDerivedCache() {
+function performanceCacheDependencies(key = "") {
+  const rules = [
+    [/^activeOperationalBills/, ["bills", "lots", "orders"]],
+    [/^activeOperationalLots/, ["lots", "bills"]],
+    [/^castingShelfGroups/, ["safeItems"]],
+    [/^relatedSafeItemsForJobCard/, ["safeItems", "lots", "orders"]],
+    [/^metalSafeBalances/, ["metalSafeMovements", "factoryLedger"]],
+    [/^factoryPhysicalStock/, ["lots", "bills", "safeItems", "metalSafeMovements", "factoryLedger", "ledger", "productionNonGoldIssues", "nonGoldAuditEvents", "safeDepartmentIssues", "safeDepartmentReturns", "departmentLosses"]],
+    [/^departmentMetalInHand/, ["lots", "bills", "orders", "karigars", "productionNonGoldIssues", "safeDepartmentIssues", "safeDepartmentReturns", "departmentLosses", "melting", "xrfTests"]],
+    [/^(finishedStock|officeStockWeight|workInProgress)/, ["lots", "bills", "orders"]],
+    [/^productionNonGoldDirectDepartmentBalances/, ["productionNonGoldIssues", "lots", "bills", "safeItems", "ledger"]],
+    [/^selectOptions:customers/, ["customers"]],
+    [/^selectOptions:designs/, ["designs"]],
+    [/^selectOptions:karigars/, ["karigars"]],
+    [/^selectOptions:pendingJob/, ["orders", "lots", "bills"]],
+    [/^selectOptions:activeLot/, ["lots"]],
+    [/^groupedJobOrders/, ["orders", "lots", "bills", "customers"]],
+    [/^productionLots:sorted/, ["lots"]],
+    [/^safeJobNonGoldEntries/, ["safeDepartmentIssues", "safeItems", "lots"]],
+    [/^productionNonGoldIssuesByLot/, ["productionNonGoldIssues", "lots"]],
+    [/^safeJobIssuePhysicalTotalsByLot/, ["safeDepartmentIssues", "safeItems"]],
+    [/^latestSettingEntryByLot/, ["settingManagerEntries"]],
+    [/^(officeItems|repairJobItems)/, ["lots", "bills", "orders", "safeItems"]],
+    [/^(safeDepartmentTransferHistoryEntries|departmentTransferSummaries|departmentTransferEvents)/, ["lots", "ledger", "safeDepartmentIssues", "safeDepartmentReturns", "productionNonGoldIssues", "departmentLosses"]],
+  ];
+  const match = rules.find(([pattern]) => pattern.test(key));
+  return match ? new Set(match[1]) : null;
+}
+
+function invalidatePerformanceDerivedCache(changedKeys = null) {
   performanceCacheEpoch += 1;
-  performanceDerivedCache.clear();
+  clearPerformancePrecomputedSnapshots();
+  const changes = changedKeys ? new Set([...changedKeys].map(String).filter(Boolean)) : null;
+  if (!changes?.size) {
+    performanceDerivedCache.clear();
+    return;
+  }
+  performanceDerivedCache.forEach((cached, key) => {
+    const dependencies = performanceCacheDependencies(key);
+    if (!dependencies || [...changes].some((changedKey) => dependencies.has(changedKey))) {
+      performanceDerivedCache.delete(key);
+    } else if (cached) {
+      cached.state = state;
+    }
+  });
 }
 
 function performanceCachedValue(key, factory) {
   const cached = performanceDerivedCache.get(key);
-  if (cached && cached.epoch === performanceCacheEpoch && cached.state === state) return cached.value;
+  if (cached && cached.epoch <= performanceCacheEpoch && cached.state === state) return cached.value;
   const value = factory();
   performanceDerivedCache.set(key, { epoch: performanceCacheEpoch, state, value });
   return value;
+}
+
+const PERFORMANCE_PRECOMPUTED_STORAGE_KEY = "kjm-erp-precomputed-v813";
+
+function performanceStateSignature() {
+  return [
+    Number(supabaseEntityRevision || 0),
+    state.orders?.length || 0,
+    state.lots?.length || 0,
+    state.bills?.length || 0,
+    state.safeItems?.length || 0,
+    state.factoryLedger?.length || 0,
+    state.safeDepartmentIssues?.length || 0,
+    state.safeDepartmentReturns?.length || 0,
+    state.productionNonGoldIssues?.length || 0,
+    state.departmentLosses?.length || 0,
+  ].join(":");
+}
+
+function clearPerformancePrecomputedSnapshots() {
+  try { sessionStorage.removeItem(PERFORMANCE_PRECOMPUTED_STORAGE_KEY); } catch (error) {}
+}
+
+function performancePrecomputedValue(name, factory) {
+  const signature = performanceStateSignature();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PERFORMANCE_PRECOMPUTED_STORAGE_KEY) || "null");
+    if (saved?.signature === signature && Object.prototype.hasOwnProperty.call(saved.values || {}, name)) {
+      return saved.values[name];
+    }
+  } catch (error) {}
+  const value = factory();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PERFORMANCE_PRECOMPUTED_STORAGE_KEY) || "null");
+    const values = saved?.signature === signature && saved.values ? saved.values : {};
+    values[name] = value;
+    sessionStorage.setItem(PERFORMANCE_PRECOMPUTED_STORAGE_KEY, JSON.stringify({ signature, values, savedAt: new Date().toISOString() }));
+  } catch (error) {}
+  return value;
+}
+
+function precomputePerformanceTotals(changedKeys = []) {
+  const changes = new Set((changedKeys || []).map(String));
+  if (["orders", "lots", "bills", "customers"].some((key) => changes.has(key))) {
+    groupedJobOrders();
+    activeOperationalLots();
+    activeOperationalBills();
+  }
 }
 
 function collectionLookup(collection, items = []) {
@@ -20482,7 +20583,9 @@ function openingLooseNonGoldInsideGrossPositionsV687(allocation = trackedNonGold
 }
 
 function factoryPhysicalStock() {
-  return performanceCachedValue("factoryPhysicalStock", factoryPhysicalStockUncached);
+  return performanceCachedValue("factoryPhysicalStock", () => performancePrecomputedValue("factoryPhysicalStock", () => window.KJMPerformanceAcceleratorV813
+    ? window.KJMPerformanceAcceleratorV813.measure("compute:factory-stock", factoryPhysicalStockUncached)
+    : factoryPhysicalStockUncached()));
 }
 
 function factoryPhysicalStockUncached() {
@@ -32727,9 +32830,20 @@ function saveProductionNonGoldMovement(event, movementType = "issue") {
   switchProductionPage("non-gold");
 }
 
+function productionNonGoldIssuesByLot() {
+  return performanceCachedValue("productionNonGoldIssuesByLot", () => {
+    const grouped = new Map();
+    (state.productionNonGoldIssues || []).forEach((issue) => {
+      if (!issue.lotId) return;
+      if (!grouped.has(issue.lotId)) grouped.set(issue.lotId, []);
+      grouped.get(issue.lotId).push(issue);
+    });
+    return grouped;
+  });
+}
+
 function lotNonGoldIssues(lot = {}) {
-  const linkedLedgerIssues = (state.productionNonGoldIssues || [])
-    .filter((issue) => issue.lotId && issue.lotId === lot.id)
+  const linkedLedgerIssues = (productionNonGoldIssuesByLot().get(lot.id) || [])
     .map((issue) => normalizeProductionNonGoldIssue(issue, lot));
   const legacyLotIssues = (lot.nonGoldIssues || []).map((issue) => normalizeProductionNonGoldIssue(issue, lot));
   const safeShelfIssues = safeJobNonGoldEntries(lot.id).map(({ issue }) => issue);
@@ -32783,13 +32897,28 @@ function productionNonGoldLedgerIssues() {
 }
 
 function safeJobNonGoldEntries(lotId = "") {
+  const entries = performanceCachedValue("safeJobNonGoldEntries:all", safeJobNonGoldEntriesUncached);
+  if (!lotId) return entries;
+  const byLot = performanceCachedValue("safeJobNonGoldEntries:byLot", () => {
+    const grouped = new Map();
+    entries.forEach((entry) => {
+      const entryLotId = entry.lot?.id || entry.issue?.lotId || "";
+      if (!entryLotId) return;
+      if (!grouped.has(entryLotId)) grouped.set(entryLotId, []);
+      grouped.get(entryLotId).push(entry);
+    });
+    return grouped;
+  });
+  return byLot.get(lotId) || [];
+}
+
+function safeJobNonGoldEntriesUncached() {
   return (state.safeDepartmentIssues || [])
     .flatMap((rawIssue) => {
       const item = rawIssue.safeItemId ? findById("safeItems", rawIssue.safeItemId) || {} : {};
       const safeIssue = normalizeSafeDepartmentIssue(rawIssue, item);
       const lot = safeIssue.lotId ? findById("lots", safeIssue.lotId) : null;
       if (!safeIssueLinksJobCard(safeIssue.destinationMode) || safeIssue.issuedNonGoldWeight <= 0) return [];
-      if (lotId && lot?.id !== lotId) return [];
       const remainingBreakdown = normalizeNonGoldBreakdown(
         safeIssue.nonGoldBreakdown,
         safeIssue.nonGoldCategory,
@@ -35870,7 +35999,7 @@ function renderActiveView(view = activeViewId() || "dashboard") {
 function render(options = {}) {
   const requestedView = typeof options === "string" ? options : options.view;
   const view = requestedView || activeViewId() || "dashboard";
-  return withRenderCache(() => {
+  const renderNow = () => withRenderCache(() => {
     if (!currentUser || view === "users") renderLoginUserOptions();
     if (!currentUser) {
       applyAccessControl();
@@ -35880,6 +36009,9 @@ function render(options = {}) {
     renderActiveView(view);
     applyAccessControl();
   });
+  return window.KJMPerformanceAcceleratorV813
+    ? window.KJMPerformanceAcceleratorV813.measure(`render:${view}`, renderNow, { reason: options?.reason || "ui" })
+    : renderNow();
 }
 
 function setSelectOptions(select, html, selectedValue = "", validSelection = null) {
@@ -39812,7 +39944,7 @@ function renderDashboard() {
     groupedJobOrdersUncached((order) => !isCompletedOrder(order), "active")
   );
   document.getElementById("pending-orders-list").innerHTML = pendingOrders.length
-    ? pendingOrders.slice(0, 120).map(dashboardPendingOrderItem).join("")
+    ? pendingOrders.slice(0, 20).map(dashboardPendingOrderItem).join("")
     : '<div class="empty">No pending job orders.</div>';
 
   const transfers = recentDashboardTransfers();
@@ -40094,6 +40226,12 @@ function renderDepartmentSplit(totals) {
 }
 
 function departmentMetalInHand() {
+  return performanceCachedValue("departmentMetalInHand", () => performancePrecomputedValue("departmentMetalInHand", () => window.KJMPerformanceAcceleratorV813
+    ? window.KJMPerformanceAcceleratorV813.measure("compute:department-holdings", departmentMetalInHandUncached)
+    : departmentMetalInHandUncached()));
+}
+
+function departmentMetalInHandUncached() {
   const departments = {};
   seedDashboardDepartments(departments);
   activeOperationalLots().forEach((lot) => {
@@ -40268,16 +40406,25 @@ function departmentCurrentLotTotals(lot) {
   return { gross, gold, waxStone, handStone, nonGold, provisionalNonGold, purity: lot.metalPurity || getLotOrders(lot)[0]?.purity || "" };
 }
 
+function safeJobIssuePhysicalTotalsByLot() {
+  return performanceCachedValue("safeJobIssuePhysicalTotalsByLot", () => {
+    const totalsByLot = new Map();
+    (state.safeDepartmentIssues || []).forEach((rawIssue) => {
+      const issue = normalizeSafeDepartmentIssue(rawIssue, rawIssue.safeItemId ? findById("safeItems", rawIssue.safeItemId) || {} : {});
+      if (issue.goldIssueLotId || !issue.lotId || issue.destinationMode !== "job" || issue.status !== "In Department") return;
+      const totals = totalsByLot.get(issue.lotId) || { gross: 0, gold: 0, waxStone: 0, nonGold: 0 };
+      totals.gross = Number(weight3(totals.gross + Number(issue.grossWeight || 0)));
+      totals.gold = Number(weight3(totals.gold + Number(issue.grossWeight || 0)));
+      totals.waxStone = Number(weight3(totals.waxStone + Number(issue.waxStoneWeight || 0)));
+      totals.nonGold = Number(weight3(totals.nonGold + Number(issue.nonGoldWeight || 0)));
+      totalsByLot.set(issue.lotId, totals);
+    });
+    return totalsByLot;
+  });
+}
+
 function safeJobIssuePhysicalTotalsForLot(lot = {}) {
-  return (state.safeDepartmentIssues || [])
-    .map((rawIssue) => normalizeSafeDepartmentIssue(rawIssue, rawIssue.safeItemId ? findById("safeItems", rawIssue.safeItemId) || {} : {}))
-    .filter((issue) => !issue.goldIssueLotId && issue.lotId === lot.id && issue.destinationMode === "job" && issue.status === "In Department")
-    .reduce((totals, issue) => ({
-      gross: Number(weight3(totals.gross + Number(issue.grossWeight || 0))),
-      gold: Number(weight3(totals.gold + Number(issue.grossWeight || 0))),
-      waxStone: Number(weight3(totals.waxStone + Number(issue.waxStoneWeight || 0))),
-      nonGold: Number(weight3(totals.nonGold + Number(issue.nonGoldWeight || 0))),
-    }), { gross: 0, gold: 0, waxStone: 0, nonGold: 0 });
+  return safeJobIssuePhysicalTotalsByLot().get(lot.id) || { gross: 0, gold: 0, waxStone: 0, nonGold: 0 };
 }
 
 function addDepartmentWeight(departments, department, totals = {}) {
@@ -44979,7 +45126,7 @@ async function loadDesignThumbnailsNow() {
     const design = findById("designs", image.dataset.designImage);
     const status = document.querySelector(`[data-design-image-status="${CSS.escape(imageId)}"]`);
     try {
-      const imageData = await getDesignImage(imageId);
+      const imageData = await (window.KJMPerformanceAcceleratorV813?.getDesignThumbnail(imageId) || getDesignImage(imageId));
       if (image.dataset.designImage === imageId) {
         const source = imageData || design?.imageData || "";
         if (source) {
@@ -45254,8 +45401,8 @@ function setTransferCurrentNote(html) {
   note.innerHTML = html;
 }
 
-let productionLotsVisibleLimit = 80;
-const PRODUCTION_LOTS_PAGE_SIZE = 80;
+let productionLotsVisibleLimit = 20;
+const PRODUCTION_LOTS_PAGE_SIZE = 20;
 
 function showMoreProductionLots() {
   productionLotsVisibleLimit += PRODUCTION_LOTS_PAGE_SIZE;
@@ -45263,10 +45410,10 @@ function showMoreProductionLots() {
 }
 
 function renderProductionLotsTable() {
-  const allLots = [...(state.lots || [])].sort((left, right) => {
+  const allLots = performanceCachedValue("productionLots:sorted", () => [...(state.lots || [])].sort((left, right) => {
     const timeDifference = transferHistoryTime(right.createdAt, right.date) - transferHistoryTime(left.createdAt, left.date);
     return timeDifference || String(right.number || "").localeCompare(String(left.number || ""), undefined, { numeric: true, sensitivity: "base" });
-  });
+  }));
   const visibleLots = allLots.slice(0, productionLotsVisibleLimit);
   const rows = visibleLots.map((lot) => `
     <tr>
@@ -45843,8 +45990,19 @@ function settingPendingEntryForLot(lotId) {
   return settingPendingEntries().find((entry) => entry.lotId === lotId) || null;
 }
 
+function latestSettingEntryByLot() {
+  return performanceCachedValue("latestSettingEntryByLot", () => {
+    const entries = new Map();
+    (state.settingManagerEntries || []).forEach((entry) => {
+      if (entry.entryType === "Accessory" || !entry.lotId || entries.has(entry.lotId)) return;
+      entries.set(entry.lotId, entry);
+    });
+    return entries;
+  });
+}
+
 function latestSettingEntryForLot(lotId) {
-  return (state.settingManagerEntries || []).find((entry) => entry.entryType !== "Accessory" && entry.lotId === lotId) || null;
+  return latestSettingEntryByLot().get(lotId) || null;
 }
 
 function settingLotsAvailableForIssue() {
