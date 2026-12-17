@@ -21,6 +21,8 @@ JOB ORDER AND PRODUCTION
 MELTING AND CASTING
 - History uses a compact, newest-first list grouped by date.
 - The first 100 records load immediately and further records load on demand.
+- Legacy or partially saved history rows no longer leave the complete History page blank.
+- History opening no longer recalculates downstream edit locks for every row; safety checks still run when an action is clicked.
 - Existing View, Edit, Receive, XRF, and Delete controls remain available.
 
 SYNC SAFETY
