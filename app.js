@@ -17,10 +17,11 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v814";
+const APP_VERSION = "v815";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
-const SYNC_SCHEMA_VERSION = APP_BUILD;
+// V815 restores a proven view only; cloud data remains on the V814 schema.
+const SYNC_SCHEMA_VERSION = 814;
 const MIN_NORMALIZED_STATE_BUILD = 653;
 const FAST_STATE_LOAD_MIN_BUILD = 665;
 const APP_VERSION_MANIFEST_FILE = "app-version.json";
@@ -57963,40 +57964,6 @@ function showMoreMeltingHistory() {
 
 function renderMeltingDashboard() {
   const records = meltingHistoryRecords();
-  const tiles = document.getElementById("melting-history-tiles");
-  if (tiles) {
-    tiles.innerHTML = records.length
-      ? '<div class="melting-history-loading">Loading melting and casting history...</div>'
-      : '<div class="empty">No melting or casting history yet. Open New Melting to create first batch.</div>';
-    try {
-      const ordered = [...records].sort((a, b) => meltingHistoryTimestamp(b) - meltingHistoryTimestamp(a));
-      const visible = ordered.slice(0, meltingHistoryVisibleCount);
-      const grouped = new Map();
-      visible.forEach((item) => {
-        const key = meltingHistoryDateKey(item);
-        if (!grouped.has(key)) grouped.set(key, []);
-        grouped.get(key).push(item);
-      });
-      const context = { xrfByCastingId: meltingHistoryXrfIndex() };
-      tiles.innerHTML = records.length
-        ? `${[...grouped.entries()].map(([dateKey, items]) => `
-            <section class="melting-history-date-group">
-              <h4>${escapeHtml(dateKey === "Undated" ? dateKey : formatDate(dateKey))}<span>${items.length} entr${items.length === 1 ? "y" : "ies"}</span></h4>
-              <div class="melting-history-list">${items.map((item) => renderMeltingHistoryListRowSafe(item, context)).join("")}</div>
-            </section>
-          `).join("")}
-          ${visible.length < ordered.length ? `<button class="ghost-button melting-history-more" type="button" onclick="showMoreMeltingHistory()">Load 100 More (${ordered.length - visible.length} remaining)</button>` : ""}`
-        : '<div class="empty">No melting or casting history yet. Open New Melting to create first batch.</div>';
-    } catch (error) {
-      console.error("Melting / casting history could not be rendered.", error);
-      tiles.innerHTML = `
-        <div class="empty history-render-error">
-          <strong>History is saved, but one older entry could not be displayed.</strong>
-          <span>Refresh this page. If the message remains, use View from Melting Dashboard while the entry is repaired.</span>
-        </div>`;
-    }
-  }
-
   const totals = records.reduce((acc, item) => {
     const type = meltingBatchType(item);
     const issuedWeight = Number(item.finalWeight || item.sourceWeight || 0);
@@ -58050,6 +58017,13 @@ function renderMeltingDashboard() {
       ${meltingSummaryCard("History", `${totals.total}`, [`Pending ${totals.pending}`, `Received NT ${gram(totals.receivedWeight)}`])}
       ${meltingSummaryCard("XRF Samples", `${xrfTotals.pending} pending`, [`Touch Puliya 99.9 ${gram(xrfTotals.touchPuliyaWeight)}`, `Untreated WSTG ${gram(xrfTotals.wstgWeight)}`])}
     `;
+  }
+
+  const tiles = document.getElementById("melting-history-tiles");
+  if (tiles) {
+    tiles.innerHTML = records.length
+      ? records.map(renderMeltingHistoryTile).join("")
+      : '<div class="empty">No melting or casting history yet. Open New Melting to create first batch.</div>';
   }
 }
 

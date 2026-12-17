@@ -7,8 +7,8 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>KHUSHALI JEWELLS MANUFACTURING</title>
-<link rel="stylesheet" href="styles.css?v=814.1">
-<link rel="stylesheet" href="design-trace-master-v806.css?v=814.1">
+<link rel="stylesheet" href="styles.css?v=815.1">
+<link rel="stylesheet" href="design-trace-master-v806.css?v=815.1">
   <link rel="stylesheet" href="pr-audit-log-v778.css?v=788">
   <link rel="stylesheet" href="department-holdings-v615.css?v=629">
   <link rel="stylesheet" href="setting-master-tiles-v617.css?v=671">
@@ -22,7 +22,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v814</small>
+        <small class="app-version-badge">App v815</small>
           </div>
         </div>
         <label>User
@@ -140,7 +140,7 @@
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-            <span class="app-version-badge">App v814</span>
+            <span class="app-version-badge">App v815</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -1961,7 +1961,7 @@
         </div>
         <section class="panel melting-history-panel operation-page" data-operation-page="history" hidden>
           <div class="panel-heading compact-heading">
-            <h2>Melting / Casting History</h2>
+            <h2>Melting / Casting History Tiles</h2>
             <div class="row-actions">
               <button class="ghost-button" type="button" onclick="resetOperationPage('melting')">Back to Tiles</button>
             </div>
@@ -4533,14 +4533,14 @@
   <script src="non-gold-issue-v705.js?v=713"></script>
   <script src="ledger-reconciliation-v687.js?v=687"></script>
     <script src="job-card-lot-merge-v716.js?v=716"></script>
-<script src="production-tracking-v814.js?v=814.1"></script>
-<script src="performance-accelerator-v814.js?v=814.1"></script>
-<script src="app.js?v=814.1"></script>
+<script src="production-tracking-v814.js?v=815.1"></script>
+<script src="performance-accelerator-v814.js?v=815.1"></script>
+<script src="app.js?v=815.1"></script>
   <script src="office-reference-bills-v715.js?v=766"></script>
   <script src="sequential-numbering-v714.js?v=745"></script>
   <script src="setting-split-v611.js?v=611"></script>
   <script src="setting-split-restore-v612.js?v=612"></script>
-<script src="department-holdings-v814.js?v=814.1"></script>
+<script src="department-holdings-v814.js?v=815.1"></script>
   <script src="combined-packing-list-pdf-v777.js?v=788"></script>
   <script src="setting-internal-bill-excel-v616.js?v=788"></script>
   <script src="setting-master-tiles-v617.js?v=671"></script>
@@ -4549,15 +4549,16 @@
   <script src="diamond-billing-v753.js?v=766"></script>
   <script src="pr-audit-log-v778.js?v=788"></script>
   <script src="owner-daily-customer-report-v796.js?v=799"></script>
-<script src="design-trace-master-v814.js?v=814.1"></script>
+<script src="design-trace-master-v814.js?v=815.1"></script>
   <script>
     (() => {
-      const expectedBuild = 814;
+      const expectedBuild = 815;
+      const expectedFeatureBuild = 814;
       const repairKey = "kjm-erp-mixed-build-reload";
       const appBuild = Number(window.__KJM_ERP_BUILD__ || 0);
       const categoryBuild = Number(window.__KJM_CATEGORY_MASTER_BUILD__ || 0);
       const productionBuild = Number(window.__KJM_PRODUCTION_TRACKING_BUILD__ || 0);
-      if (appBuild === expectedBuild && categoryBuild === expectedBuild && productionBuild === expectedBuild) {
+      if (appBuild === expectedBuild && categoryBuild === expectedFeatureBuild && productionBuild === expectedFeatureBuild) {
         sessionStorage.removeItem(repairKey);
         return;
       }
