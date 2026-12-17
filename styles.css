@@ -2678,6 +2678,213 @@ form.active-operation-page,
   align-items: center;
 }
 
+.melting-history-tiles {
+  display: block;
+}
+
+.melting-history-date-group {
+  margin: 0 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.melting-history-date-group > h4 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 12px;
+  color: #064f84;
+  background: #eaf7ff;
+  border-bottom: 1px solid #bfdef3;
+}
+
+.melting-history-date-group > h4 span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.melting-history-list {
+  display: grid;
+}
+
+.melting-history-list-row {
+  display: grid;
+  grid-template-columns: minmax(170px, 1.5fr) repeat(6, minmax(72px, .65fr)) minmax(90px, .7fr) minmax(290px, 1.7fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 10px;
+  border-bottom: 1px solid #deebf4;
+}
+
+.melting-history-list-row:last-child {
+  border-bottom: 0;
+}
+
+.melting-history-list-row.pending {
+  border-left: 4px solid var(--warning);
+}
+
+.melting-history-list-row.received {
+  border-left: 4px solid var(--success);
+}
+
+.melting-history-list-row > span,
+.melting-history-list-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.melting-history-list-row small,
+.melting-history-list-main small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.melting-history-list-row .melting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.melting-history-list-row .melting-actions button {
+  min-height: 30px;
+  padding: 5px 8px;
+  font-size: 10px;
+}
+
+.melting-history-more {
+  display: block;
+  margin: 12px auto 0;
+}
+
+.order-subcategory-checkbox-panel {
+  grid-column: 1 / -1;
+  padding: 10px;
+  border: 1px solid #b9dbef;
+  border-radius: 8px;
+  background: #f5fbff;
+}
+
+.order-subcategory-checkbox-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.order-subcategory-checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 7px;
+}
+
+.order-subcategory-checkbox-grid label,
+.item-add-production-mode label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid #cbdfea;
+  border-radius: 7px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.order-subcategory-checkbox-grid label:has(input:checked),
+.item-add-production-mode label:has(input:checked) {
+  border-color: #1683bd;
+  background: #e4f5ff;
+  color: #064f84;
+  font-weight: 900;
+}
+
+.order-subcategory-checkbox-grid input,
+.item-add-production-mode input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
+.item-add-production-mode {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #b9dbef;
+  border-radius: 8px;
+  background: #f5fbff;
+}
+
+.item-add-production-mode > legend,
+.item-add-production-mode [data-item-add-mode-note] {
+  grid-column: 1 / -1;
+}
+
+.category-master-card.inactive {
+  opacity: .72;
+  background: #f4f6f8;
+}
+
+.category-master-card-actions,
+.category-master-subcategories,
+.category-master-chip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.category-master-chip {
+  padding: 6px 8px;
+  border: 1px solid #b9dbef;
+  border-radius: 7px;
+  background: #edf8ff;
+}
+
+.category-master-chip button {
+  min-height: 28px;
+  padding: 4px 7px;
+}
+
+.category-master-inactive {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .melting-history-list-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .melting-history-list-main,
+  .melting-history-list-row .melting-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 700px) {
+  .melting-history-list-row,
+  .item-add-production-mode {
+    grid-template-columns: 1fr;
+  }
+
+  .item-add-production-mode > legend,
+  .item-add-production-mode [data-item-add-mode-note] {
+    grid-column: auto;
+  }
+}
+
 .department-purity-head {
   color: var(--muted);
   font-weight: 800;

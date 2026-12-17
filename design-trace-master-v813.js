@@ -2,7 +2,10 @@
 (function initializeDesignTraceMasterV813() {
   window.__KJM_CATEGORY_MASTER_BUILD__ = 813;
   const normalizeCode = (value = "") => String(value || "").trim().toUpperCase().replace(/\s+/g, " ");
-  const normalizeSubcategory = (value = "") => normalizeStoneItemKey(value).replace(/[^A-Z0-9_-]/g, "");
+  const normalizeSubcategory = (value = "") => normalizeCode(value)
+    .replace(/[^A-Z0-9 _-]/g, "")
+    .replace(/\s+/g, " ")
+    .slice(0, 30);
   const nowIso = () => new Date().toISOString();
   const baseDesignCategoryNames = designCategoryNames;
   const baseDefaultDesignItemKeys = defaultDesignItemKeysForCategory;
@@ -38,6 +41,7 @@
   let traceMode = "product";
   let partyQuery = "";
   let selectedPartyKey = "";
+  let selectedMasterCategory = "";
   let partyInputTimer = null;
 
   function canonicalCategory(category = "") {
@@ -59,13 +63,10 @@
     return new Set(values.map(normalizeSubcategory).filter(Boolean));
   }
 
-  function validSubcategory(value = "", category = "", noiseCodes = designNoiseCodes()) {
+  function validSubcategory(value = "", category = "") {
     const key = normalizeSubcategory(value);
-    const root = canonicalCategory(category);
     if (!key || key === DEFAULT_STONE_ITEM_KEY) return "";
-    if (!/^[A-Z][A-Z0-9_-]{0,19}$/.test(key)) return "";
-    const protectedKeys = new Set([root, ...baseFamilyKeys(root)]);
-    if (!protectedKeys.has(key) && (noiseCodes.has(key) || /\d{2,}/.test(key))) return "";
+    if (!/^[A-Z0-9][A-Z0-9 _-]{0,29}$/.test(key)) return "";
     return key;
   }
 
@@ -73,14 +74,13 @@
     const rows = Array.isArray(state.designCategoryMaster) ? state.designCategoryMaster : [];
     const before = JSON.stringify(rows);
     if (before === normalizedMasterSignature) return rows;
-    const noiseCodes = designNoiseCodes();
     const merged = new Map();
     rows.forEach((record) => {
       const category = canonicalCategory(record?.category);
       if (!category) return;
       const previous = merged.get(category);
       const cleanSubcategories = (Array.isArray(record?.subcategories) ? record.subcategories : [])
-        .map((value) => validSubcategory(value, category, noiseCodes)).filter(Boolean);
+        .map((value) => validSubcategory(value, category)).filter(Boolean);
       const next = previous || {
         ...record,
         id: record?.id || `design-category-${category.toLowerCase().replace(/[^a-z0-9]+/g, "-") || crypto.randomUUID()}`,
@@ -89,8 +89,16 @@
         createdAt: record?.createdAt || "",
         updatedAt: record?.updatedAt || "",
         updatedBy: record?.updatedBy || "",
+        active: record?.active !== false,
+        inactiveSubcategories: [],
       };
       next.subcategories = [...new Set([...next.subcategories, ...cleanSubcategories])];
+      next.inactiveSubcategories = [...new Set([
+        ...(next.inactiveSubcategories || []),
+        ...(Array.isArray(record?.inactiveSubcategories) ? record.inactiveSubcategories : [])
+          .map((value) => validSubcategory(value, category)).filter(Boolean),
+      ])].filter((value) => !next.subcategories.includes(value));
+      next.active = record?.active !== false;
       if (previous && String(record?.updatedAt || "") > String(previous.updatedAt || "")) {
         next.updatedAt = record.updatedAt || next.updatedAt;
         next.updatedBy = record.updatedBy || next.updatedBy;
@@ -100,6 +108,8 @@
     state.designCategoryMaster = [...merged.values()].map((record) => ({
       ...record,
       subcategories: record.subcategories.length ? record.subcategories : inferSubcategories(record.category),
+      inactiveSubcategories: record.inactiveSubcategories || [],
+      active: record.active !== false,
     }));
     normalizedMasterSignature = JSON.stringify(state.designCategoryMaster);
     if (normalizedMasterSignature !== before) masterRepairPending = true;
@@ -114,12 +124,7 @@
   function inferSubcategories(category = "") {
     const code = canonicalCategory(category);
     if (!code) return [];
-    const noiseCodes = designNoiseCodes();
     const keys = [...baseFamilyKeys(code)];
-    (state.designs || []).filter((design) => canonicalCategory(design.category) === code).forEach((design) => {
-      const values = Array.isArray(design.itemKeys) ? design.itemKeys : String(design.itemKeys || "").split(/[,+/\n]+/);
-      values.map((value) => validSubcategory(value, code, noiseCodes)).filter(Boolean).forEach((key) => keys.push(key));
-    });
     const unique = [...new Set(keys.filter((key) => key && key !== DEFAULT_STONE_ITEM_KEY))];
     return unique.length ? unique : [code];
   }
@@ -128,7 +133,10 @@
     const code = canonicalCategory(category);
     if (!code) return [];
     const record = masterRecord(code);
-    if (record) return record.subcategories.length ? [...record.subcategories] : [code];
+    if (record) {
+      if (record.active === false) return [];
+      return record.subcategories.length ? [...record.subcategories] : [code];
+    }
     return inferSubcategories(code);
   }
 
@@ -148,14 +156,16 @@
 
   renderCategoryOptions = function renderCategoryOptionsV806(selected = "") {
     const selectedCategory = canonicalCategory(selected);
-    return ['<option value="">Select category</option>', ...designCategoryNames().map((category) =>
+    const activeCategories = designCategoryNames().filter((category) => masterRecord(category)?.active !== false);
+    if (selectedCategory && !activeCategories.includes(selectedCategory)) activeCategories.push(selectedCategory);
+    return ['<option value="">Select category</option>', ...activeCategories.map((category) =>
       `<option value="${escapeHtml(category)}" ${category === selectedCategory ? "selected" : ""}>${escapeHtml(category)}</option>`
     )].join("");
   };
 
   defaultDesignItemKeysForCategory = function defaultDesignItemKeysForCategoryV806(category = "") {
     const record = familyMasterRecord(category) || masterRecord(category);
-    if (record) return record.subcategories.length ? [...record.subcategories] : [canonicalCategory(category)];
+    if (record) return record.active === false ? [] : (record.subcategories.length ? [...record.subcategories] : [canonicalCategory(category)]);
     return inferSubcategories(category);
   };
 
@@ -241,34 +251,72 @@
 
   function enhanceOrderRow(row) {
     if (!row || row.dataset.mode === "saved") return row;
-    let button = row.querySelector("[data-v802-select-all-subitems]");
-    if (!button) {
-      button = document.createElement("button");
-      button.type = "button";
-      button.className = "ghost-button order-select-all-subitems";
-      button.dataset.v802SelectAllSubitems = "true";
-      const actions = row.querySelector(".order-item-action-buttons");
-      actions?.insertBefore(button, actions.firstElementChild);
-    }
     const keys = rowSubcategories(row);
-    button.classList.toggle("hidden", keys.length < 2);
-    button.textContent = `Select All ${keys.length} Subcategories`;
+    const category = row.querySelector('[name="category"]')?.value || "";
+    const sourceSelect = isCbCategory(category)
+      ? row.querySelector('[name="ringType"]')
+      : isSetItemCategory(category)
+        ? row.querySelector('[name="cmItemType"]')
+        : row.querySelector('[name="designSubItemType"]');
+    const sourceLabel = sourceSelect?.closest("label");
+    let panel = row.querySelector("[data-subcategory-checkbox-panel]");
+    if (!panel) {
+      panel = document.createElement("fieldset");
+      panel.className = "order-subcategory-checkbox-panel";
+      panel.dataset.subcategoryCheckboxPanel = "true";
+      sourceLabel?.insertAdjacentElement("afterend", panel);
+    }
+    document.querySelectorAll("#order-item-list .order-item-row[data-mode='entry'] [data-legacy-subcategory-control]").forEach((control) => {
+      control.classList.remove("hidden");
+    });
+    row.querySelectorAll(".cb-field, .cm-field, .design-subitem-field").forEach((label) => {
+      if (label === sourceLabel) {
+        label.dataset.legacySubcategoryControl = "true";
+        label.classList.add("hidden");
+      }
+    });
+    if (!keys.length || !category) {
+      panel.classList.add("hidden");
+      panel.innerHTML = "";
+      return row;
+    }
+    const currentValues = new Set(String(sourceSelect?.value || "").split("+").map(normalizeSubcategory).filter(Boolean));
+    if (!currentValues.size && keys.length === 1) currentValues.add(keys[0]);
+    panel.classList.remove("hidden");
+    panel.innerHTML = `
+      <legend>Subcategories</legend>
+      <div class="order-subcategory-checkbox-actions">
+        <button class="ghost-button" type="button" data-subcategory-check-action="all">Select All</button>
+        <button class="ghost-button" type="button" data-subcategory-check-action="clear">Clear</button>
+      </div>
+      <div class="order-subcategory-checkbox-grid">
+        ${keys.map((key) => `<label><input type="checkbox" data-subcategory-check value="${escapeHtml(key)}" ${currentValues.has(key) ? "checked" : ""}><span>${escapeHtml(stoneItemInputValue(key))}</span></label>`).join("")}
+      </div>`;
+    panel.onchange = (event) => {
+      if (!event.target.matches("[data-subcategory-check]")) return;
+      syncSubcategoryCheckboxSelection(row, sourceSelect, keys);
+    };
+    panel.onclick = (event) => {
+      const action = event.target.closest?.("[data-subcategory-check-action]")?.dataset.subcategoryCheckAction;
+      if (!action) return;
+      panel.querySelectorAll("[data-subcategory-check]").forEach((input) => { input.checked = action === "all"; });
+      syncSubcategoryCheckboxSelection(row, sourceSelect, keys);
+    };
     return row;
   }
 
-  function selectAllSubcategories(row) {
-    const category = row?.querySelector('[name="category"]')?.value || "";
-    const keys = rowSubcategories(row);
-    if (!keys.length) return;
-    if (isCbCategory(category)) {
-      const select = row.querySelector('[name="ringType"]');
-      if (select) select.value = keys.includes("CL") && keys.includes("CG") ? "CL+CG" : keys[0];
-    } else if (isSetItemCategory(category)) {
-      const select = row.querySelector('[name="cmItemType"]');
-      if (select) select.value = keys.join("+");
-    } else {
-      const select = row.querySelector('[name="designSubItemType"]');
-      if (select) select.value = keys.join("+");
+  function syncSubcategoryCheckboxSelection(row, sourceSelect, keys = []) {
+    if (!row || !sourceSelect) return;
+    const selected = [...row.querySelectorAll("[data-subcategory-check]:checked")]
+      .map((input) => normalizeSubcategory(input.value))
+      .filter((value) => keys.includes(value));
+    const combinedValue = selected.join("+");
+    if (combinedValue && ![...sourceSelect.options].some((option) => option.value === combinedValue)) {
+      sourceSelect.add(new Option(combinedValue, combinedValue));
+    }
+    sourceSelect.value = combinedValue;
+    if (isCbCategory(row.querySelector('[name="category"]')?.value || "")) {
+      sourceSelect.value = selected.includes("CL") && selected.includes("CG") ? "CL+CG" : selected[0] || "";
     }
     baseUpdateOrderItemCategoryFields(row);
     enhanceOrderRow(row);
@@ -367,7 +415,7 @@
       alert("Only Owner or Manager can modify Category & Subcategory Master.");
       return;
     }
-    const category = canonicalCategory(form?.elements.category?.value);
+    const category = canonicalCategory(form?.elements.newCategory?.value || form?.elements.category?.value);
     const requestedSubcategory = normalizeSubcategory(form?.elements.subcategory?.value);
     if (!category) {
       alert("Enter a Category.");
@@ -378,11 +426,15 @@
     const inferred = existing ? [...existing.subcategories] : inferSubcategories(category);
     const subcategory = validSubcategory(requestedSubcategory || category, category);
     if (!subcategory) {
-      alert("Enter a short Subcategory code, for example CM, CME or CMB. Design numbers cannot be used as Subcategories.");
+      alert("Enter a Subcategory name using letters, numbers, spaces, hyphens, or underscores.");
       form?.elements.subcategory?.focus();
       return;
     }
-    if (!inferred.includes(subcategory)) inferred.push(subcategory);
+    if (inferred.includes(subcategory)) {
+      alert(`${subcategory} already exists under ${category}.`);
+      return;
+    }
+    inferred.push(subcategory);
     const stamp = nowIso();
     const next = {
       ...(existing || {}),
@@ -392,11 +444,17 @@
       createdAt: existing?.createdAt || stamp,
       updatedAt: stamp,
       updatedBy: currentUserConfig()?.name || currentUser?.id || "",
+      active: true,
+      inactiveSubcategories: (existing?.inactiveSubcategories || []).filter((value) => value !== subcategory),
     };
     state.designCategoryMaster = existing
       ? state.designCategoryMaster.map((record) => record.id === existing.id ? next : record)
       : [...state.designCategoryMaster, next];
-    if (form) form.reset();
+    selectedMasterCategory = category;
+    if (form) {
+      form.elements.subcategory.value = "";
+      if (form.elements.newCategory) form.elements.newCategory.value = "";
+    }
     saveMaster(`${subcategory} is now available under ${category} during Job Card creation.`);
   }
 
@@ -434,11 +492,51 @@
   }
 
   function removeSubcategory(record, subcategory) {
-    if (!confirm(`Remove ${subcategory} from new Job Card selection under ${record.category}?\n\nExisting Job Cards will remain unchanged.`)) return;
+    const usedByOrders = (state.orders || []).some((order) =>
+      canonicalCategory(order.category) === record.category
+      && [order.item, order.ringType, order.cmItemType, order.designSubItemType]
+        .some((value) => String(value || "").split("+").map(normalizeSubcategory).includes(subcategory))
+    );
+    if (!confirm(`${usedByOrders ? "Deactivate" : "Delete"} ${subcategory} from new Job Card selection under ${record.category}?\n\nExisting Job Cards will remain unchanged.`)) return;
     record.subcategories = record.subcategories.filter((value) => value !== subcategory);
+    if (usedByOrders) record.inactiveSubcategories = [...new Set([...(record.inactiveSubcategories || []), subcategory])];
     record.updatedAt = nowIso();
     record.updatedBy = currentUserConfig()?.name || currentUser?.id || "";
-    saveMaster(`${subcategory} removed from future Job Card selection.`);
+    saveMaster(`${subcategory} ${usedByOrders ? "deactivated" : "deleted"} from future Job Card selection.`);
+  }
+
+  function toggleCategoryActive(record) {
+    record.active = record.active === false;
+    record.updatedAt = nowIso();
+    record.updatedBy = currentUserConfig()?.name || currentUser?.id || "";
+    saveMaster(`${record.category} ${record.active ? "activated" : "deactivated"} for new Job Cards.`);
+  }
+
+  function deleteCategory(record) {
+    const designCount = (state.designs || []).filter((design) => canonicalCategory(design.category) === record.category).length;
+    const orderCount = (state.orders || []).filter((order) => canonicalCategory(order.category) === record.category).length;
+    if (designCount || orderCount) {
+      if (!confirm(`${record.category} is used by ${designCount} design(s) and ${orderCount} historical PR item(s). It cannot be physically deleted. Deactivate it for new Job Cards instead?`)) return;
+      record.active = false;
+      record.updatedAt = nowIso();
+      saveMaster(`${record.category} deactivated. Historical data remains available.`);
+      return;
+    }
+    if (!confirm(`Delete unused Category ${record.category}?`)) return;
+    state.designCategoryMaster = (state.designCategoryMaster || []).filter((item) => item.id !== record.id);
+    selectedMasterCategory = "";
+    saveMaster(`${record.category} deleted from Category Master.`);
+  }
+
+  function moveSubcategory(record, subcategory, direction) {
+    const index = record.subcategories.indexOf(subcategory);
+    const nextIndex = index + direction;
+    if (index < 0 || nextIndex < 0 || nextIndex >= record.subcategories.length) return;
+    const next = [...record.subcategories];
+    [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+    record.subcategories = next;
+    record.updatedAt = nowIso();
+    saveMaster(`${record.category} subcategory order updated.`);
   }
 
   function masterDisplayRows() {
@@ -448,6 +546,8 @@
         category: normalizeCode(category),
         record,
         subcategories: record?.subcategories?.length ? [...record.subcategories] : inferSubcategories(category),
+        inactiveSubcategories: [...(record?.inactiveSubcategories || [])],
+        active: record?.active !== false,
         managed: Boolean(record),
         designCount: (state.designs || []).filter((design) => canonicalCategory(design.category) === canonicalCategory(category)).length,
       };
@@ -461,20 +561,29 @@
     const datalist = document.getElementById("category-master-category-options");
     if (!holder || !count) return;
     const rows = masterDisplayRows();
+    if (selectedMasterCategory && !rows.some((row) => row.category === selectedMasterCategory)) selectedMasterCategory = "";
     count.textContent = `${rows.length} categor${rows.length === 1 ? "y" : "ies"}`;
     if (datalist) datalist.innerHTML = rows.map((row) => `<option value="${escapeHtml(row.category)}"></option>`).join("");
     if (form) {
       const allowed = canManageMaster();
       [...form.elements].forEach((control) => { control.disabled = !allowed; });
       form.classList.toggle("read-only", !allowed);
+      const categorySelect = form.elements.category;
+      if (categorySelect) {
+        categorySelect.innerHTML = `<option value="">Select Category</option>${rows.map((row) => `<option value="${escapeHtml(row.category)}">${escapeHtml(row.category)}${row.active ? "" : " (Inactive)"}</option>`).join("")}`;
+        categorySelect.value = selectedMasterCategory;
+      }
     }
-    holder.innerHTML = rows.length ? rows.map((row) => `
-      <article class="category-master-card ${row.managed ? "managed" : "detected"}">
+    const visibleRows = selectedMasterCategory ? rows.filter((row) => row.category === selectedMasterCategory) : [];
+    holder.innerHTML = visibleRows.length ? visibleRows.map((row) => `
+      <article class="category-master-card ${row.managed ? "managed" : "detected"} ${row.active ? "" : "inactive"}">
         <header>
           <div><strong>${escapeHtml(row.category)}</strong><span>${row.designCount} Design Master record${row.designCount === 1 ? "" : "s"}</span></div>
           <div class="category-master-card-actions">
-            <span>${row.managed ? "Managed" : "System Default"}</span>
+            <span>${row.active ? (row.managed ? "Active" : "System Default") : "Inactive"}</span>
             ${canManageMaster() && row.record ? `<button class="ghost-button" type="button" data-category-master-action="rename-category" data-category-id="${escapeHtml(row.record.id)}">Rename Category</button>` : ""}
+            ${canManageMaster() && row.record ? `<button class="ghost-button" type="button" data-category-master-action="toggle-category" data-category-id="${escapeHtml(row.record.id)}">${row.active ? "Deactivate" : "Activate"}</button>` : ""}
+            ${canManageMaster() && row.record ? `<button class="remove" type="button" data-category-master-action="delete-category" data-category-id="${escapeHtml(row.record.id)}">Delete</button>` : ""}
           </div>
         </header>
         <div class="category-master-subcategories">
@@ -482,12 +591,15 @@
             <span class="category-master-chip">
               <b>${escapeHtml(subcategory)}</b>
               ${canManageMaster() && row.record ? `
+                <button type="button" title="Move ${escapeHtml(subcategory)} up" data-category-master-action="move-subcategory-up" data-category-id="${escapeHtml(row.record.id)}" data-subcategory="${escapeHtml(subcategory)}">&uarr;</button>
+                <button type="button" title="Move ${escapeHtml(subcategory)} down" data-category-master-action="move-subcategory-down" data-category-id="${escapeHtml(row.record.id)}" data-subcategory="${escapeHtml(subcategory)}">&darr;</button>
                 <button type="button" title="Rename ${escapeHtml(subcategory)}" data-category-master-action="rename-subcategory" data-category-id="${escapeHtml(row.record.id)}" data-subcategory="${escapeHtml(subcategory)}">Edit</button>
                 <button class="remove" type="button" title="Remove ${escapeHtml(subcategory)}" data-category-master-action="remove-subcategory" data-category-id="${escapeHtml(row.record.id)}" data-subcategory="${escapeHtml(subcategory)}">&times;</button>` : ""}
             </span>`).join("")}
         </div>
+        ${row.inactiveSubcategories.length ? `<div class="category-master-inactive"><b>Inactive:</b> ${row.inactiveSubcategories.map(escapeHtml).join(", ")}</div>` : ""}
         <footer><span>${row.managed ? "Used for all new Job Cards" : "Default item selection; add a subcategory above to manage it"}</span><b>${row.subcategories.length} active subcategor${row.subcategories.length === 1 ? "y" : "ies"}</b></footer>
-      </article>`).join("") : '<div class="design-trace-empty"><strong>No Category found</strong><span>Add the first Category above.</span></div>';
+      </article>`).join("") : '<div class="design-trace-empty"><strong>Select a Category</strong><span>Choose a Category above to view and manage only its Subcategories.</span></div>';
   }
 
   function handleMasterAction(button) {
@@ -501,6 +613,10 @@
     if (action === "rename-category") renameCategory(record);
     else if (action === "rename-subcategory") renameSubcategory(record, button.dataset.subcategory || "");
     else if (action === "remove-subcategory") removeSubcategory(record, button.dataset.subcategory || "");
+    else if (action === "toggle-category") toggleCategoryActive(record);
+    else if (action === "delete-category") deleteCategory(record);
+    else if (action === "move-subcategory-up") moveSubcategory(record, button.dataset.subcategory || "", -1);
+    else if (action === "move-subcategory-down") moveSubcategory(record, button.dataset.subcategory || "", 1);
   }
 
   function setTraceMode(mode = "product") {
@@ -657,13 +773,14 @@
     event.preventDefault();
     addMasterEntry(event.currentTarget);
   });
+  document.getElementById("category-master-form")?.addEventListener("change", (event) => {
+    if (event.target.name !== "category") return;
+    selectedMasterCategory = canonicalCategory(event.target.value);
+    renderDesignCategoryMaster();
+  });
   document.getElementById("category-master-results")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-category-master-action]");
     if (button) handleMasterAction(button);
-  });
-  document.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-v802-select-all-subitems]");
-    if (button) selectAllSubcategories(button.closest(".order-item-row"));
   });
   document.getElementById("order-form")?.addEventListener("focusin", (event) => {
     if (event.target.matches('[name="category"]')) queueCategoryRefresh();

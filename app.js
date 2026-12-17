@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v813";
+const APP_VERSION = "v814";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 const SYNC_SCHEMA_VERSION = APP_BUILD;
@@ -33,7 +33,7 @@ const BARCODE_SCAN_MIN_LENGTH = 3;
 const BARCODE_SCAN_MAX_AVERAGE_GAP_MS = 65;
 const BARCODE_SCAN_MAX_GAP_MS = 110;
 const BARCODE_SCAN_MAX_DURATION_MS = 1800;
-const OWNER_CURRENT_PASSWORD = "@N170726";
+const OWNER_CURRENT_PASSWORD = "KJPL@202";
 const KJPL_OFFICE_VENDOR_NAME = "KJPL Office";
 const officeReturnLotSelection = new Set();
 const officeReturnLotDraftWeights = new Map();
@@ -2095,9 +2095,7 @@ document.getElementById("production-form").addEventListener("submit", (event) =>
   event.preventDefault();
   const data = getFormData(event.target);
   const karigar = findById("karigars", data.karigarId);
-  let selectedOrders = state.orders.filter((order) =>
-    (order.jobNumber || order.productionNo || order.number) === data.jobNumber && order.status === "Pending"
-  );
+  let selectedOrders = issueMetalOrdersForJob(data.jobNumber);
   const metalPurity = karatLogicPurity(data.metalPurity || selectedOrders[0]?.purity || "18K");
   const issuedWeight = Number(data.issuedWeight);
   const stoneAdjustmentMode = normalizeIssueGoldStoneAdjustmentMode(data.stoneAdjustmentMode);
@@ -4972,6 +4970,7 @@ document.getElementById("item-edit-form").addEventListener("change", (event) => 
   if (event.target.name === "ringType") updateItemEditCategoryFields(form);
   if (event.target.name === "cmItemType") updateItemEditCategoryFields(form);
   if (event.target.name === "designId") applyDesignToItemEdit(form, event.target.value);
+  if (event.target.name === "addItemMode") updateItemAddProductionMode(form);
 });
 
 document.getElementById("item-edit-form").addEventListener("input", (event) => {
@@ -4985,6 +4984,10 @@ document.getElementById("item-edit-form").addEventListener("submit", (event) => 
   const order = findById("orders", data.orderId);
   if (!order) return;
   if (event.target.dataset.mode === "add") {
+    if (data.addItemMode === "correction" && (!data.targetLotId || !String(data.correctionReason || "").trim())) {
+      alert("Choose the exact current production lot and enter a correction reason.");
+      return;
+    }
     const addedCount = addItemsToJobCard(order, data);
     if (!addedCount) return;
     if (!saveBusinessState()) return;
@@ -7419,7 +7422,7 @@ function saveState(options = {}) {
   markLocalSyncDirty();
   supabaseLastLocalChangeAt = Date.now();
   queueSupabaseSave();
-  window.KJMPerformanceAcceleratorV813?.scheduleBackground(changeAnalysis.changedKeys, precomputePerformanceTotals);
+  window.KJMPerformanceAcceleratorV814?.scheduleBackground(changeAnalysis.changedKeys, precomputePerformanceTotals);
   return true;
 }
 
@@ -7473,7 +7476,7 @@ function saveStateLocalOnly(options = {}) {
   invalidateUniversalSearchIndexForChanges(changeAnalysis);
   markLocalSyncDirty();
   supabaseLastLocalChangeAt = Date.now();
-  window.KJMPerformanceAcceleratorV813?.scheduleBackground(changeAnalysis.changedKeys, precomputePerformanceTotals);
+  window.KJMPerformanceAcceleratorV814?.scheduleBackground(changeAnalysis.changedKeys, precomputePerformanceTotals);
   return true;
 }
 
@@ -9180,8 +9183,8 @@ async function loadIncrementalSupabaseState(options = {}) {
       changedStateKeys: ["safeItems", "lots", "ledger", "safeSourceLedgerReconciliationV687At", "safeSourceLedgerReconciliationV687Rows", "centralNonGoldShelfVersion", "centralNonGoldShelfV688At"],
     });
   }
-  if (window.KJMPerformanceAcceleratorV813) {
-    window.KJMPerformanceAcceleratorV813.scheduleCloudRender(changedStateKeys, {
+  if (window.KJMPerformanceAcceleratorV814) {
+    window.KJMPerformanceAcceleratorV814.scheduleCloudRender(changedStateKeys, {
       affectsView: (keys) => cloudChangesAffectView(activeViewId() || "dashboard", keys),
       render: () => render({ view: activeViewId() || "dashboard", reason: "cloud" }),
       renderCloudState: renderDashboardCloudState,
@@ -10248,12 +10251,12 @@ async function refreshLiveData() {
     setSyncStatus("offline", "Sync: Offline");
     return;
   }
-  if (hasUnsyncedLocalState()) {
-    const saved = await syncStateToSupabase();
-    if (!saved) alert("This laptop has unsynced work. It was kept safely and was not replaced by older live data.");
-    return;
-  }
-  if (supabasePendingCloudState) {
+  const hadLocalChanges = hasUnsyncedLocalState() || pendingSyncMutationsHasChanges();
+  setSyncStatus("connecting", "Refresh: Preserving Local Work", hadLocalChanges
+    ? "Queued laptop changes are being preserved while newer cloud records are checked."
+    : "Checking the latest synchronized ERP records.");
+  if (hadLocalChanges) await syncStateToSupabase();
+  if (!hadLocalChanges && supabasePendingCloudState) {
     const pending = supabasePendingCloudState;
     supabasePendingCloudState = null;
     if (blockOlderCloudState(pending.data, { manual: true })) return;
@@ -10263,7 +10266,16 @@ async function refreshLiveData() {
     });
     return;
   }
-  await loadSupabaseState({ manual: true });
+  const incremental = await loadIncrementalSupabaseState({ manual: true, conflict: true, preservePending: true });
+  const loaded = incremental?.handled
+    ? Boolean(incremental.ok)
+    : await loadSupabaseState({ manual: true, preservePending: true });
+  if (pendingSyncMutationsHasChanges() && !supabaseSaveTimer && !supabaseIsSaving) {
+    queueSupabaseSave({ delayMs: 120 });
+  }
+  if (!loaded) {
+    alert("Live refresh could not finish yet. This laptop's local work remains protected and automatic retry will continue.");
+  }
 }
 
 async function pushLocalDataToCloud() {
@@ -10278,10 +10290,29 @@ async function pushLocalDataToCloud() {
     alert("Live sync is not connected on this laptop. Check internet and refresh the website.");
     return;
   }
-  if (!confirm("Upload this laptop data to cloud now?\n\nUse this only on the laptop which has the correct latest data. Other laptops will receive this data.")) return;
+  if (!requireOwnerPasswordAlways("make this laptop the live ERP master")) return;
+  const profile = stateBusinessProfile(state);
+  if (!profile.score || isEmptyBusinessState(state)) {
+    alert("This laptop does not contain a verified working ERP copy. Master upload was stopped.");
+    return;
+  }
+  if (!confirm(`MAKE THIS LAPTOP MASTER?\n\nOrders: ${profile.orders}\nLots: ${profile.lots}\nDesigns: ${profile.designs}\nBills: ${profile.bills}\nSafe items: ${profile.safeItems}\n\nA recovery file will download first. The protected cloud revision will then be replaced and other laptops will receive this exact ERP copy.`)) return;
+  const backupDownloaded = downloadErpDataBackup({ filePrefix: "KJM-ERP-BEFORE-MASTER-UPLOAD" });
+  if (!backupDownloaded) {
+    alert("The recovery backup could not be downloaded, so the master upload was stopped.");
+    return;
+  }
+  setSyncStatus("saving", "Master Upload In Progress", "Recovery copy downloaded. Validating and replacing the protected live revision.");
   supabasePendingCloudState = null;
   const saved = await syncStateToSupabase({ force: true });
-  if (saved) setFactoryResetProtection(false);
+  if (!saved) return;
+  setFactoryResetProtection(false);
+  const metaResult = await fetchIncrementalSyncMeta(SUPABASE_FULL_LOAD_TIMEOUT_MS);
+  const meta = metaResult?.data || {};
+  const revisionText = Number(meta.revision || 0) ? `Revision ${Number(meta.revision)}` : "latest revision";
+  const updateText = meta.updated_at ? new Date(meta.updated_at).toLocaleString("en-IN") : new Date().toLocaleString("en-IN");
+  setSyncStatus("online", "Master Upload Verified", `${revisionText} / ${updateText}`);
+  alert(`This laptop is now the live ERP master.\n\n${revisionText}\nCloud time: ${updateText}\nOther connected laptops will receive the update automatically.`);
 }
 
 function startSupabaseAutoRefresh() {
@@ -12841,6 +12872,12 @@ function sortJobOrderItemsForPrAssignment(items = []) {
     const designDifference = jobOrderNaturalCompare(jobOrderItemDesignText(left.item), jobOrderItemDesignText(right.item));
     if (designDifference) return designDifference;
 
+    const draftDifference = Number(left.item.jobOrderDraftIndex || 0) - Number(right.item.jobOrderDraftIndex || 0);
+    if (draftDifference) return draftDifference;
+
+    const pieceDifference = Number(left.item.pieceIndex || 1) - Number(right.item.pieceIndex || 1);
+    if (pieceDifference) return pieceDifference;
+
     const leftSubItem = jobOrderItemSubItemSequence(left.item);
     const rightSubItem = jobOrderItemSubItemSequence(right.item);
     const leftSubItemIndex = leftSubItem.keys.indexOf(leftSubItem.selected);
@@ -12851,10 +12888,7 @@ function sortJobOrderItemsForPrAssignment(items = []) {
     const subItemTextDifference = jobOrderNaturalCompare(leftSubItem.selected, rightSubItem.selected);
     if (subItemTextDifference) return subItemTextDifference;
 
-    const draftDifference = Number(left.item.jobOrderDraftIndex || 0) - Number(right.item.jobOrderDraftIndex || 0);
-    if (draftDifference) return draftDifference;
-    const pieceDifference = Number(left.item.pieceIndex || 1) - Number(right.item.pieceIndex || 1);
-    return pieceDifference || left.sourceIndex - right.sourceIndex;
+    return left.sourceIndex - right.sourceIndex;
   }).map(({ item }) => item);
 }
 
@@ -15216,7 +15250,7 @@ function performanceCachedValue(key, factory) {
   return value;
 }
 
-const PERFORMANCE_PRECOMPUTED_STORAGE_KEY = "kjm-erp-precomputed-v813";
+const PERFORMANCE_PRECOMPUTED_STORAGE_KEY = "kjm-erp-precomputed-v814";
 
 function performanceStateSignature() {
   return [
@@ -20583,8 +20617,8 @@ function openingLooseNonGoldInsideGrossPositionsV687(allocation = trackedNonGold
 }
 
 function factoryPhysicalStock() {
-  return performanceCachedValue("factoryPhysicalStock", () => performancePrecomputedValue("factoryPhysicalStock", () => window.KJMPerformanceAcceleratorV813
-    ? window.KJMPerformanceAcceleratorV813.measure("compute:factory-stock", factoryPhysicalStockUncached)
+  return performanceCachedValue("factoryPhysicalStock", () => performancePrecomputedValue("factoryPhysicalStock", () => window.KJMPerformanceAcceleratorV814
+    ? window.KJMPerformanceAcceleratorV814.measure("compute:factory-stock", factoryPhysicalStockUncached)
     : factoryPhysicalStockUncached()));
 }
 
@@ -25671,12 +25705,17 @@ async function renderProductionStoneChart(order = {}) {
 function matchingDesignJobOrders(order = {}) {
   const designId = String(order.designId || "");
   const designName = normalizeSearchText(order.designNumber || designLabel(order.designId));
+  const subcategory = normalizeStoneItemKey(jobItemSubcategoryLabel(order) || order.category || "");
   return getJobOrders(order).filter((candidate) => {
     if (isSettingManagerUser() && !canSettingManagerEditProductionStone(candidate)) return false;
     const candidateDesignName = normalizeSearchText(candidate.designNumber || designLabel(candidate.designId));
-    if (designName) return candidateDesignName === designName;
-    if (designId && candidate.designId) return String(candidate.designId) === designId;
-    return candidate.id === order.id;
+    const sameDesign = designName
+      ? candidateDesignName === designName
+      : designId && candidate.designId
+        ? String(candidate.designId) === designId
+        : candidate.id === order.id;
+    const candidateSubcategory = normalizeStoneItemKey(jobItemSubcategoryLabel(candidate) || candidate.category || "");
+    return sameDesign && candidateSubcategory === subcategory;
   });
 }
 
@@ -27125,6 +27164,7 @@ function openItemEdit(orderId) {
   }
   const form = document.getElementById("item-edit-form");
   form.dataset.mode = "edit";
+  form.querySelector("[data-item-add-production-mode]")?.classList.add("hidden");
   form.orderId.value = order.id;
   if (form.designSearch) form.designSearch.value = "";
   form.querySelector(".item-edit-design-search")?.classList.add("hidden");
@@ -27163,6 +27203,7 @@ function openJobCardAddItem() {
   }
   const form = document.getElementById("item-edit-form");
   form.dataset.mode = "add";
+  form.querySelector("[data-item-add-production-mode]")?.classList.remove("hidden");
   form.orderId.value = baseOrder.id;
   if (form.designSearch) form.designSearch.value = "";
   form.querySelector(".item-edit-design-search")?.classList.remove("hidden");
@@ -27181,12 +27222,49 @@ function openJobCardAddItem() {
   form.color.disabled = true;
   form.purity.value = baseOrder.purity || "18K";
   form.remarks.value = "";
+  if (form.addItemMode) form.addItemMode.value = "new";
+  if (form.correctionReason) form.correctionReason.value = "";
+  renderItemAddProductionLotOptions(form, baseOrder);
+  updateItemAddProductionMode(form);
   updateItemEditCategoryFields(form);
   document.getElementById("item-edit-title").textContent = "Add Item To Job Card";
   document.getElementById("item-edit-submit").textContent = "Add Item";
   document.getElementById("item-edit-summary").textContent = `${baseOrder.jobNumber || baseOrder.number} / ${baseOrder.customer || ""}`;
   document.getElementById("item-edit-dialog").showModal();
   form.designSearch?.focus();
+}
+
+function activeProductionLotsForExactJobCard(baseOrder = {}) {
+  const jobNumber = baseOrder.jobNumber || baseOrder.productionNo || baseOrder.number || "";
+  const orderIds = new Set((state.orders || [])
+    .filter((order) => (order.jobNumber || order.productionNo || order.number) === jobNumber)
+    .map((order) => order.id));
+  return (state.lots || [])
+    .filter((lot) => !lot.mergedIntoLotId && lot.status !== "Completed")
+    .filter((lot) => getLotOrderIds(lot).some((orderId) => orderIds.has(orderId)) || String(lot.orderNumber || "") === String(jobNumber))
+    .sort((a, b) => transferHistoryTime(b.updatedAt || b.createdAt, b.issueDate) - transferHistoryTime(a.updatedAt || a.createdAt, a.issueDate));
+}
+
+function renderItemAddProductionLotOptions(form, baseOrder = {}) {
+  const select = form?.targetLotId;
+  if (!select) return;
+  const lots = activeProductionLotsForExactJobCard(baseOrder);
+  select.innerHTML = lots.length
+    ? `<option value="">Select exact current lot</option>${lots.map((lot) => `<option value="${escapeHtml(lot.id)}">${escapeHtml(lot.number || "LOT")} / ${escapeHtml(lot.currentDepartment || lot.karigarName || "Production")} / GW ${escapeHtml(gram(currentTransferIssueWeight(lot)))}</option>`).join("")}`
+    : '<option value="">No active production lot - use New Physical Item</option>';
+}
+
+function updateItemAddProductionMode(form = document.getElementById("item-edit-form")) {
+  if (!form || form.dataset.mode !== "add") return;
+  const correction = form.addItemMode?.value === "correction";
+  form.querySelector("[data-item-add-target-lot]")?.classList.toggle("hidden", !correction);
+  form.querySelector("[data-item-add-reason]")?.classList.toggle("hidden", !correction);
+  const note = form.querySelector("[data-item-add-mode-note]");
+  if (note) note.textContent = correction
+    ? "No extra gold or non-gold is created. This PR is attached to the exact selected live lot, department and stage with a dated audit reason."
+    : "The new PR remains Pending until its own metal is issued. Select the required department during Issue Metal.";
+  if (form.targetLotId) form.targetLotId.required = correction;
+  if (form.correctionReason) form.correctionReason.required = correction;
 }
 
 function itemEditDataToOrderItem(data = {}) {
@@ -27320,6 +27398,14 @@ function addItemsToJobCard(baseOrder, data = {}) {
     alert("Select or enter item details first.");
     return 0;
   }
+  const correctionMode = data.addItemMode === "correction";
+  const correctionLot = correctionMode
+    ? activeProductionLotsForExactJobCard(baseOrder).find((lot) => lot.id === data.targetLotId)
+    : null;
+  if (correctionMode && !correctionLot) {
+    alert("The selected live lot is no longer available. Reopen Add Item and choose its current lot again.");
+    return 0;
+  }
   const jobNumber = baseOrder.jobNumber || nextJobCardNumber(state);
   if (!baseOrder.jobNumber) baseOrder.jobNumber = jobNumber;
   const createdOrders = [];
@@ -27362,7 +27448,50 @@ function addItemsToJobCard(baseOrder, data = {}) {
     state.orders.push(orderRecord);
     createdOrders.push(orderRecord);
   });
-  attachAddedJobOrdersToBillingLot(baseOrder, createdOrders);
+  if (correctionLot) {
+    const addedIds = createdOrders.map((order) => order.id).filter(Boolean);
+    const createdAt = new Date().toISOString();
+    correctionLot.orderIds = [...new Set([...getLotOrderIds(correctionLot), ...addedIds])];
+    correctionLot.orderId = correctionLot.orderId || correctionLot.orderIds[0] || "";
+    correctionLot.updatedAt = createdAt;
+    correctionLot.itemCorrectionHistory = [
+      {
+        id: crypto.randomUUID(),
+        createdAt,
+        createdBy: currentUser?.name || currentUser?.id || "User",
+        reason: String(data.correctionReason || "").trim(),
+        orderIds: addedIds,
+        productionNumbers: createdOrders.map((order) => order.productionNo || order.number).filter(Boolean),
+        department: correctionLot.currentDepartment || correctionLot.karigarName || "Production",
+      },
+      ...(correctionLot.itemCorrectionHistory || []),
+    ];
+    createdOrders.forEach((order) => {
+      order.status = "In Production";
+      order.addedAsProductionCorrection = true;
+      order.addedToLotId = correctionLot.id;
+      order.addedToLotNumber = correctionLot.number || "";
+      order.addedToDepartment = correctionLot.currentDepartment || correctionLot.karigarName || "Production";
+      order.addedCorrectionReason = String(data.correctionReason || "").trim();
+      order.addedCorrectionAt = createdAt;
+      order.addedCorrectionBy = currentUser?.name || currentUser?.id || "User";
+    });
+    state.ledger = state.ledger || [];
+    state.ledger.unshift({
+      id: crypto.randomUUID(),
+      date: today(),
+      createdAt,
+      type: "Job Card Item Correction Attach",
+      jobNumber,
+      lotId: correctionLot.id,
+      lotNumber: correctionLot.number || "",
+      department: correctionLot.currentDepartment || correctionLot.karigarName || "Production",
+      productionNumbers: createdOrders.map((order) => order.productionNo || order.number).filter(Boolean),
+      weight: 0,
+      reference: `${createdOrders.length} existing physical item${createdOrders.length === 1 ? "" : "s"} attached to ${correctionLot.number || "current lot"} without creating gold or non-gold stock. Reason: ${String(data.correctionReason || "").trim()}`,
+      enteredBy: currentUser?.name || currentUser?.id || "User",
+    });
+  }
   backupRecentJobOrders(createdOrders);
   return newItems.length;
 }
@@ -31808,9 +31937,7 @@ function updateIssueMetalSummary() {
   if (!form || !summary) return;
   const jobNumber = form.jobNumber.value;
   const grossIssue = Number(form.issuedWeight.value || 0);
-  const selectedOrders = state.orders.filter((order) =>
-    (order.jobNumber || order.productionNo || order.number) === jobNumber && order.status === "Pending"
-  );
+  const selectedOrders = issueMetalOrdersForJob(jobNumber);
   const stoneAdjustmentMode = normalizeIssueGoldStoneAdjustmentMode(form.stoneAdjustmentMode?.value);
   const stonePlan = issueGoldStoneAdjustmentPlan(selectedOrders, stoneAdjustmentMode);
   const castingItem = findSafeItemOrGroup(form.castingSafeItemId?.value, form.metalPurity.value || selectedOrders[0]?.purity || "18K");
@@ -31839,9 +31966,7 @@ function updateIssueMetalSummary() {
 function applyIssuePurityFromJob() {
   const form = document.getElementById("production-form");
   if (!form?.jobNumber?.value) return;
-  const selectedOrders = state.orders.filter((order) =>
-    (order.jobNumber || order.productionNo || order.number) === form.jobNumber.value && order.status === "Pending"
-  );
+  const selectedOrders = issueMetalOrdersForJob(form.jobNumber.value);
   const purities = [...new Set(selectedOrders.map((order) => order.purity).filter(Boolean))];
   if (purities.length) form.metalPurity.value = purities[0];
 }
@@ -36009,8 +36134,8 @@ function render(options = {}) {
     renderActiveView(view);
     applyAccessControl();
   });
-  return window.KJMPerformanceAcceleratorV813
-    ? window.KJMPerformanceAcceleratorV813.measure(`render:${view}`, renderNow, { reason: options?.reason || "ui" })
+  return window.KJMPerformanceAcceleratorV814
+    ? window.KJMPerformanceAcceleratorV814.measure(`render:${view}`, renderNow, { reason: options?.reason || "ui" })
     : renderNow();
 }
 
@@ -37176,8 +37301,7 @@ function renderSelects(view = activeViewId() || "dashboard") {
     }
 
     if (view === "production" && productionPage === "issue") {
-      // V802 workflow: issue metal only before the Job Card enters production.
-      const pendingJobs = performanceCachedValue("selectOptions:pendingJobs", () => groupedJobOrders().filter((job) => job.status === "Pending"));
+      const pendingJobs = performanceCachedValue("selectOptions:pendingJobs", pendingIssueMetalJobGroups);
       const orderOptions = performanceCachedValue("selectOptions:pendingJobsHtml", () => pendingJobs.map((job) => {
         const details = `${job.jobNumber} - ${job.customer || "-"} - ${job.orders.length} item${job.orders.length > 1 ? "s" : ""} - ${job.categories}`;
         return `<option value="${escapeHtml(job.jobNumber)}">${escapeHtml(details)}</option>`;
@@ -40226,8 +40350,8 @@ function renderDepartmentSplit(totals) {
 }
 
 function departmentMetalInHand() {
-  return performanceCachedValue("departmentMetalInHand", () => performancePrecomputedValue("departmentMetalInHand", () => window.KJMPerformanceAcceleratorV813
-    ? window.KJMPerformanceAcceleratorV813.measure("compute:department-holdings", departmentMetalInHandUncached)
+  return performanceCachedValue("departmentMetalInHand", () => performancePrecomputedValue("departmentMetalInHand", () => window.KJMPerformanceAcceleratorV814
+    ? window.KJMPerformanceAcceleratorV814.measure("compute:department-holdings", departmentMetalInHandUncached)
     : departmentMetalInHandUncached()));
 }
 
@@ -42394,10 +42518,27 @@ function orderEligibleForMetalIssue(order = {}) {
   return !["completed", "discarded", "cancelled", "canceled", "sold"].includes(status);
 }
 
+function orderNeedsMetalIssue(order = {}) {
+  if (!orderEligibleForMetalIssue(order)) return false;
+  const status = String(order.status || "Pending").trim().toLowerCase();
+  return status === "pending" || status.includes("gold pending") || Boolean(order.fittingAccessoriesAwaitingMetalIssue);
+}
+
+function issueMetalOrdersForJob(jobNumber = "") {
+  const key = String(jobNumber || "").trim();
+  if (!key) return [];
+  return performanceCachedValue(`issueMetalOrdersForJob:${key}`, () => {
+    return (state.orders || []).filter((order) =>
+      (order.jobNumber || order.productionNo || order.number) === key
+      && orderNeedsMetalIssue(order)
+    );
+  });
+}
+
 function pendingIssueMetalJobGroups() {
   const groups = new Map();
   (state.orders || []).forEach((order) => {
-    if (!orderEligibleForMetalIssue(order)) return;
+    if (!orderNeedsMetalIssue(order)) return;
     const jobNumber = order.jobNumber || order.productionNo || order.number;
     if (!jobNumber) return;
     if (!groups.has(jobNumber)) groups.set(jobNumber, []);
@@ -45126,7 +45267,7 @@ async function loadDesignThumbnailsNow() {
     const design = findById("designs", image.dataset.designImage);
     const status = document.querySelector(`[data-design-image-status="${CSS.escape(imageId)}"]`);
     try {
-      const imageData = await (window.KJMPerformanceAcceleratorV813?.getDesignThumbnail(imageId) || getDesignImage(imageId));
+    const imageData = await (window.KJMPerformanceAcceleratorV814?.getDesignThumbnail(imageId) || getDesignImage(imageId));
       if (image.dataset.designImage === imageId) {
         const source = imageData || design?.imageData || "";
         if (source) {
@@ -57715,6 +57856,53 @@ function getMeltingSourceMetals() {
     .filter((metal) => metal.weight > 0 && metal.purity > 0);
 }
 
+let meltingHistoryVisibleCount = 100;
+
+function meltingHistoryTimestamp(item = {}) {
+  const preferred = item.updatedAt || item.receivedAt || item.createdAt || "";
+  const direct = new Date(preferred).getTime();
+  if (Number.isFinite(direct)) return direct;
+  const dated = new Date(`${item.date || "1970-01-01"}T00:00:00`).getTime();
+  return Number.isFinite(dated) ? dated : 0;
+}
+
+function meltingHistoryDateKey(item = {}) {
+  const source = item.receivedAt || item.updatedAt || item.createdAt || item.date || "";
+  const parsed = new Date(source);
+  if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+  return String(item.date || "Undated");
+}
+
+function renderMeltingHistoryListRow(item = {}) {
+  const status = item.status || "Issued";
+  const received = status === "Received";
+  const issuedWeight = Number(item.finalWeight || item.sourceWeight || 0);
+  const receivedWeight = Number(item.receivedWeight || 0);
+  const loss = Number(item.meltingLoss || 0);
+  const xrfEntry = findCastingReceiveXrfEntry(item.id);
+  return `
+    <article class="melting-history-list-row ${received ? "received" : "pending"}">
+      <div class="melting-history-list-main">
+        <strong>${escapeHtml(item.batchName || assignMeltingBatchName(item))}</strong>
+        <small>${escapeHtml(meltingDashboardDepartmentName(item))} / ${escapeHtml(meltingBatchType(item))}</small>
+      </div>
+      <span>${escapeHtml(meltingBatchPurityLabel(item))}</span>
+      <span>${escapeHtml(item.colour || "-")}</span>
+      <span><small>ISSUE</small><strong>${escapeHtml(gram(issuedWeight))}</strong></span>
+      <span><small>RECEIVE</small><strong>${received ? escapeHtml(gram(receivedWeight)) : "-"}</strong></span>
+      <span><small>LOSS</small><strong>${received ? escapeHtml(gram(loss)) : "-"}</strong></span>
+      ${xrfEntry ? `<span><small>XRF</small><strong>${escapeHtml(gram(xrfEntry.weightIssue || 0))}</strong></span>` : '<span><small>XRF</small><strong>-</strong></span>'}
+      <span class="status ${statusClass(status)}">${escapeHtml(status)}</span>
+      ${renderMeltingActionButtons(item)}
+    </article>
+  `;
+}
+
+function showMoreMeltingHistory() {
+  meltingHistoryVisibleCount += 100;
+  renderMeltingDashboard();
+}
+
 function renderMeltingDashboard() {
   const records = state.melting || [];
   const totals = records.reduce((acc, item) => {
@@ -57774,8 +57962,22 @@ function renderMeltingDashboard() {
 
   const tiles = document.getElementById("melting-history-tiles");
   if (tiles) {
+    const ordered = [...records].sort((a, b) => meltingHistoryTimestamp(b) - meltingHistoryTimestamp(a));
+    const visible = ordered.slice(0, meltingHistoryVisibleCount);
+    const grouped = new Map();
+    visible.forEach((item) => {
+      const key = meltingHistoryDateKey(item);
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(item);
+    });
     tiles.innerHTML = records.length
-      ? records.map(renderMeltingHistoryTile).join("")
+      ? `${[...grouped.entries()].map(([dateKey, items]) => `
+          <section class="melting-history-date-group">
+            <h4>${escapeHtml(dateKey === "Undated" ? dateKey : formatDate(dateKey))}<span>${items.length} entr${items.length === 1 ? "y" : "ies"}</span></h4>
+            <div class="melting-history-list">${items.map(renderMeltingHistoryListRow).join("")}</div>
+          </section>
+        `).join("")}
+        ${visible.length < ordered.length ? `<button class="ghost-button melting-history-more" type="button" onclick="showMoreMeltingHistory()">Load 100 More (${ordered.length - visible.length} remaining)</button>` : ""}`
       : '<div class="empty">No melting or casting history yet. Open New Melting to create first batch.</div>';
   }
 }
@@ -60594,6 +60796,11 @@ function migrateRodCastingCategoriesV690(currentState = {}) {
 
 function normalizeLoadedState(currentState) {
   migrateRodCastingCategoriesV690(currentState);
+  if (currentState && typeof currentState === "object" && !currentState.ownerPasswordUpdatedToKJPL202) {
+    currentState.userPasswords = { ...defaultUserPasswords, ...(currentState.userPasswords || {}) };
+    currentState.userPasswords.owner = OWNER_CURRENT_PASSWORD;
+    currentState.ownerPasswordUpdatedToKJPL202 = true;
+  }
   if (currentState && typeof currentState === "object" && stateSyncBuild(currentState) >= MIN_NORMALIZED_STATE_BUILD) {
     if (!currentState.jobItemDuplicateSuffixNamesV657) migrateJobItemNames(currentState);
     return currentState;
@@ -60623,9 +60830,9 @@ function normalizeState(currentState) {
   currentState.nextOrder = currentState.nextOrder || 1004;
   currentState.nextLot = currentState.nextLot || 204;
   currentState.userPasswords = { ...defaultUserPasswords, ...(currentState.userPasswords || {}) };
-  if (!currentState.ownerPasswordUpdatedToN170726) {
+  if (!currentState.ownerPasswordUpdatedToKJPL202) {
     currentState.userPasswords.owner = OWNER_CURRENT_PASSWORD;
-    currentState.ownerPasswordUpdatedToN170726 = true;
+    currentState.ownerPasswordUpdatedToKJPL202 = true;
   }
   currentState.customUsers = (currentState.customUsers || []).map((user) => ({
     id: normalizeLoginUserId(user.id),

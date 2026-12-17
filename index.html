@@ -7,8 +7,8 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>KHUSHALI JEWELLS MANUFACTURING</title>
-<link rel="stylesheet" href="styles.css?v=813.1">
-<link rel="stylesheet" href="design-trace-master-v806.css?v=813.1">
+<link rel="stylesheet" href="styles.css?v=814.1">
+<link rel="stylesheet" href="design-trace-master-v806.css?v=814.1">
   <link rel="stylesheet" href="pr-audit-log-v778.css?v=788">
   <link rel="stylesheet" href="department-holdings-v615.css?v=629">
   <link rel="stylesheet" href="setting-master-tiles-v617.css?v=671">
@@ -22,7 +22,7 @@
           <div>
             <strong>KHUSHALI JEWELLS MANUFACTURING</strong>
             <small>VELLA Production ERP</small>
-        <small class="app-version-badge">App v813</small>
+        <small class="app-version-badge">App v814</small>
           </div>
         </div>
         <label>User
@@ -56,7 +56,7 @@
         <div class="login-help">
           <button id="show-login-details" class="ghost-button" type="button">Show Login Details</button>
           <div id="login-details-list" class="login-details-list hidden">
-            <span>Owner / @N170726</span>
+            <span>Owner / KJPL@202</span>
             <span>Order Dept / order123</span>
             <span>Manager Dept / manager123</span>
             <span>Bill Dept / bill123</span>
@@ -140,7 +140,7 @@
             <small id="barcode-scan-status" class="scan-status">USB Scanner Ready</small>
           </div>
           <div class="top-action-group sync-group" aria-label="Live sync status">
-          <span class="app-version-badge">App v813</span>
+            <span class="app-version-badge">App v814</span>
             <button id="sync-status" class="sync-pill offline" type="button" aria-label="Open multi-device sync health">Sync: Checking</button>
             <small id="sync-detail" class="sync-detail">App loading</small>
           </div>
@@ -400,11 +400,14 @@
                 </div>
                 <span id="category-master-count" class="selection-pill">0 categories</span>
               </div>
-              <form id="category-master-form" class="category-master-form">
-                <label>Category
-                  <input name="category" list="category-master-category-options" placeholder="Example: CM" autocomplete="off" required>
-                </label>
-                <datalist id="category-master-category-options"></datalist>
+          <form id="category-master-form" class="category-master-form">
+            <label>Select Existing Category
+              <select name="category"><option value="">Select Category</option></select>
+            </label>
+            <label>Or Add New Category
+              <input name="newCategory" placeholder="Example: CM" autocomplete="off">
+            </label>
+            <datalist id="category-master-category-options"></datalist>
                 <label>Subcategory
                   <input name="subcategory" placeholder="Example: CME" autocomplete="off">
                 </label>
@@ -3092,6 +3095,18 @@
             </select>
           </label>
           <label class="wide-field">Remark <input name="remarks" placeholder="Item remark"></label>
+          <section class="item-add-production-mode hidden" data-item-add-production-mode>
+            <strong>How should this item enter the Job Card?</strong>
+            <label><input type="radio" name="addItemMode" value="new" checked> New Physical Item - keep Pending for a new Gold Issue</label>
+            <label><input type="radio" name="addItemMode" value="correction"> Existing Physical Item / ERP Correction - attach to a current live lot</label>
+            <label class="item-add-target-lot hidden" data-item-add-target-lot>Current Production Lot
+              <select name="targetLotId"></select>
+            </label>
+            <label class="wide-field item-add-reason hidden" data-item-add-reason>Correction Reason
+              <input name="correctionReason" placeholder="Why this PR item is being attached to the existing lot">
+            </label>
+            <p class="dialog-note" data-item-add-mode-note></p>
+          </section>
           <button type="submit" id="item-edit-submit">Save Item</button>
         </div>
       </form>
@@ -4518,14 +4533,14 @@
   <script src="non-gold-issue-v705.js?v=713"></script>
   <script src="ledger-reconciliation-v687.js?v=687"></script>
     <script src="job-card-lot-merge-v716.js?v=716"></script>
-<script src="production-tracking-v813.js?v=813.1"></script>
-  <script src="performance-accelerator-v813.js?v=813.2"></script>
-  <script src="app.js?v=813.5"></script>
+<script src="production-tracking-v814.js?v=814.1"></script>
+<script src="performance-accelerator-v814.js?v=814.1"></script>
+<script src="app.js?v=814.1"></script>
   <script src="office-reference-bills-v715.js?v=766"></script>
   <script src="sequential-numbering-v714.js?v=745"></script>
   <script src="setting-split-v611.js?v=611"></script>
   <script src="setting-split-restore-v612.js?v=612"></script>
-<script src="department-holdings-v813.js?v=813.1"></script>
+<script src="department-holdings-v814.js?v=814.1"></script>
   <script src="combined-packing-list-pdf-v777.js?v=788"></script>
   <script src="setting-internal-bill-excel-v616.js?v=788"></script>
   <script src="setting-master-tiles-v617.js?v=671"></script>
@@ -4534,10 +4549,10 @@
   <script src="diamond-billing-v753.js?v=766"></script>
   <script src="pr-audit-log-v778.js?v=788"></script>
   <script src="owner-daily-customer-report-v796.js?v=799"></script>
-<script src="design-trace-master-v813.js?v=813.1"></script>
+<script src="design-trace-master-v814.js?v=814.1"></script>
   <script>
     (() => {
-      const expectedBuild = 813;
+      const expectedBuild = 814;
       const repairKey = "kjm-erp-mixed-build-reload";
       const appBuild = Number(window.__KJM_ERP_BUILD__ || 0);
       const categoryBuild = Number(window.__KJM_CATEGORY_MASTER_BUILD__ || 0);

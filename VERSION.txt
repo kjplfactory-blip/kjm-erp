@@ -3797,3 +3797,18 @@ V805 FULL ERP PERFORMANCE RELEASE
 - Automatic Category Master cleanup writes were removed from ordinary Dashboard renders.
 - Existing ERP data and business calculations are unchanged.
 - No Supabase SQL change is required.
+
+KHUSHALI JEWELLS MANUFACTURING ERP
+App version: v814
+Updated: 17 December 2026
+
+V814 AUDITED OPERATIONS AND RESPONSIVENESS RELEASE
+- Added managed Category and Subcategory editing with category-first filtering.
+- Job Order subcategories now use checkboxes and set-wise PR ordering.
+- Production Stone Entry bulk selection matches Design and exact Subcategory.
+- New physical items require their own Gold Issue; correction items can join an active Lot with an audit reason.
+- Mixed Job Cards with pending PR items now appear in Issue Metal.
+- Issue Metal excludes already-running PR items to prevent duplicate issues.
+- Melting and Casting history is grouped by date and loads progressively.
+- Refresh protects unsent laptop work; Owner Upload Data downloads a backup first and verifies the cloud revision.
+- Existing data is preserved and no new Supabase SQL is required.

@@ -1,0 +1,41 @@
+KHUSHALI JEWELLS ERP V814
+=========================
+
+AUDITED OPERATIONS AND RESPONSIVENESS RELEASE
+
+CATEGORY AND SUBCATEGORY MASTER
+- Category details remain hidden until a category is selected.
+- Owner and Manager can add, rename, activate, deactivate, delete, and reorder managed categories and subcategories.
+- Short business codes are accepted without treating them as Design numbers.
+- Historical Design and Job Card records are preserved.
+- Job Order creation uses checkbox subcategory selection with Select All and Clear.
+
+JOB ORDER AND PRODUCTION
+- PR items are assigned set-wise when multiple subcategories and pieces are selected.
+- Production Stone Entry bulk selection matches both Design and exact Subcategory.
+- Newly added physical items remain Pending until their own Gold Issue.
+- ERP correction items can be attached to an exact active Lot with a required audit reason and no stock movement.
+- Mixed Job Cards with pending PR items are available in Issue Metal.
+- Issue Metal excludes PR items already running in production, preventing duplicate Gold Issue.
+
+MELTING AND CASTING
+- History uses a compact, newest-first list grouped by date.
+- The first 100 records load immediately and further records load on demand.
+- Existing View, Edit, Receive, XRF, and Delete controls remain available.
+
+SYNC SAFETY
+- Refresh fetches current cloud changes while preserving unsent laptop work.
+- Upload Data is Owner-only, requires the current Owner password, downloads a recovery backup first, and verifies the cloud revision after upload.
+- Dashboard cloud revision and update time remain visible.
+
+PERFORMANCE
+- Issue Metal Job Card grouping uses a single pass and cached order lookups.
+- Large history pages render progressively instead of building every tile at once.
+- The approved V813 performance engine, pagination, indexes, thumbnails, and record-level synchronization remain active.
+
+LOGIN
+- Owner password: KJPL@202
+
+DATA SAFETY
+- Existing ERP records, images, Bills, Job Cards, stock, and Supabase data are not reset or replaced by this update.
+- No new Supabase SQL is required for V814. Keep SUPABASE-PERFORMANCE-v813.sql installed.

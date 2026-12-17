@@ -1,0 +1,14 @@
+V814 DEPLOYMENT
+===============
+
+1. Upload the complete contents of KHUSHALI-JEWELLS-ERP-v814-LIVE to the existing GitHub repository.
+2. Do not upload a local ERP data backup into the repository.
+3. Wait for GitHub Pages deployment to finish.
+4. Open the live ERP with ?_erp_version=814.
+5. Confirm the login screen shows APP V814.
+6. Log in and confirm Live Sync is connected before using Upload Data.
+7. Use Upload Data only after checking that this laptop contains the correct current ERP records.
+
+No new SQL is required. The repeatable SUPABASE-PERFORMANCE-v813.sql from the
+previous release remains the current database performance setup and does not
+delete or reset ERP data.
