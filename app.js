@@ -57873,17 +57873,50 @@ function meltingHistoryDateKey(item = {}) {
   return String(item.date || "Undated");
 }
 
-function renderMeltingHistoryListRow(item = {}) {
+function meltingHistoryRecords() {
+  if (Array.isArray(state.melting)) return state.melting.filter((item) => item && typeof item === "object");
+  if (state.melting && typeof state.melting === "object") {
+    return Object.values(state.melting).filter((item) => item && typeof item === "object");
+  }
+  return [];
+}
+
+function meltingHistoryXrfIndex() {
+  const index = new Map();
+  const entries = Array.isArray(state.xrfTests) ? state.xrfTests : [];
+  entries.forEach((entry) => {
+    try {
+      const normalized = normalizeXrfEntry(entry);
+      if (normalized.castingBatchId && normalized.createdFrom === "casting-receive" && !index.has(normalized.castingBatchId)) {
+        index.set(normalized.castingBatchId, entry);
+      }
+    } catch (error) {
+      console.warn("Skipped an unreadable XRF history entry.", error);
+    }
+  });
+  return index;
+}
+
+function meltingHistoryDisplayName(item = {}) {
+  const savedName = String(item.batchName || "").trim();
+  if (savedName) return savedName;
+  const type = meltingBatchType(item);
+  const colour = batchColourLabel(item.colour);
+  const dateText = batchDateLabel(meltingBatchDateValue(item));
+  return `${colour}${type}/${dateText}`;
+}
+
+function renderMeltingHistoryListRow(item = {}, context = {}) {
   const status = item.status || "Issued";
   const received = status === "Received";
   const issuedWeight = Number(item.finalWeight || item.sourceWeight || 0);
   const receivedWeight = Number(item.receivedWeight || 0);
   const loss = Number(item.meltingLoss || 0);
-  const xrfEntry = findCastingReceiveXrfEntry(item.id);
+  const xrfEntry = context.xrfByCastingId?.get(item.id) || null;
   return `
     <article class="melting-history-list-row ${received ? "received" : "pending"}">
       <div class="melting-history-list-main">
-        <strong>${escapeHtml(item.batchName || assignMeltingBatchName(item))}</strong>
+        <strong>${escapeHtml(meltingHistoryDisplayName(item))}</strong>
         <small>${escapeHtml(meltingDashboardDepartmentName(item))} / ${escapeHtml(meltingBatchType(item))}</small>
       </div>
       <span>${escapeHtml(meltingBatchPurityLabel(item))}</span>
@@ -57893,9 +57926,34 @@ function renderMeltingHistoryListRow(item = {}) {
       <span><small>LOSS</small><strong>${received ? escapeHtml(gram(loss)) : "-"}</strong></span>
       ${xrfEntry ? `<span><small>XRF</small><strong>${escapeHtml(gram(xrfEntry.weightIssue || 0))}</strong></span>` : '<span><small>XRF</small><strong>-</strong></span>'}
       <span class="status ${statusClass(status)}">${escapeHtml(status)}</span>
-      ${renderMeltingActionButtons(item)}
+      ${renderMeltingActionButtons(item, { checkLock: false })}
     </article>
   `;
+}
+
+function renderMeltingHistoryListRowSafe(item = {}, context = {}) {
+  try {
+    return renderMeltingHistoryListRow(item, context);
+  } catch (error) {
+    console.error("Melting / casting history row could not be rendered.", item?.id || "unknown", error);
+    const id = String(item?.id || "");
+    const title = String(item?.batchName || item?.reference || "Legacy melting / casting entry");
+    return `
+      <article class="melting-history-list-row history-row-warning">
+        <div class="melting-history-list-main">
+          <strong>${escapeHtml(title)}</strong>
+          <small>Saved history entry</small>
+        </div>
+        <span>${escapeHtml(item?.targetPurity || "-")}</span>
+        <span>${escapeHtml(item?.colour || "-")}</span>
+        <span><small>ISSUE</small><strong>${escapeHtml(gram(item?.finalWeight || item?.sourceWeight || 0))}</strong></span>
+        <span><small>RECEIVE</small><strong>${escapeHtml(gram(item?.receivedWeight || 0))}</strong></span>
+        <span><small>LOSS</small><strong>${escapeHtml(gram(item?.meltingLoss || 0))}</strong></span>
+        <span><small>XRF</small><strong>-</strong></span>
+        <span class="status pending">REVIEW</span>
+        <div class="row-actions melting-actions">${id ? `<button class="ghost-button" type="button" onclick="openMeltingView('${escapeHtml(id)}')">View</button>` : ""}</div>
+      </article>`;
+  }
 }
 
 function showMoreMeltingHistory() {
@@ -57904,7 +57962,41 @@ function showMoreMeltingHistory() {
 }
 
 function renderMeltingDashboard() {
-  const records = state.melting || [];
+  const records = meltingHistoryRecords();
+  const tiles = document.getElementById("melting-history-tiles");
+  if (tiles) {
+    tiles.innerHTML = records.length
+      ? '<div class="melting-history-loading">Loading melting and casting history...</div>'
+      : '<div class="empty">No melting or casting history yet. Open New Melting to create first batch.</div>';
+    try {
+      const ordered = [...records].sort((a, b) => meltingHistoryTimestamp(b) - meltingHistoryTimestamp(a));
+      const visible = ordered.slice(0, meltingHistoryVisibleCount);
+      const grouped = new Map();
+      visible.forEach((item) => {
+        const key = meltingHistoryDateKey(item);
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(item);
+      });
+      const context = { xrfByCastingId: meltingHistoryXrfIndex() };
+      tiles.innerHTML = records.length
+        ? `${[...grouped.entries()].map(([dateKey, items]) => `
+            <section class="melting-history-date-group">
+              <h4>${escapeHtml(dateKey === "Undated" ? dateKey : formatDate(dateKey))}<span>${items.length} entr${items.length === 1 ? "y" : "ies"}</span></h4>
+              <div class="melting-history-list">${items.map((item) => renderMeltingHistoryListRowSafe(item, context)).join("")}</div>
+            </section>
+          `).join("")}
+          ${visible.length < ordered.length ? `<button class="ghost-button melting-history-more" type="button" onclick="showMoreMeltingHistory()">Load 100 More (${ordered.length - visible.length} remaining)</button>` : ""}`
+        : '<div class="empty">No melting or casting history yet. Open New Melting to create first batch.</div>';
+    } catch (error) {
+      console.error("Melting / casting history could not be rendered.", error);
+      tiles.innerHTML = `
+        <div class="empty history-render-error">
+          <strong>History is saved, but one older entry could not be displayed.</strong>
+          <span>Refresh this page. If the message remains, use View from Melting Dashboard while the entry is repaired.</span>
+        </div>`;
+    }
+  }
+
   const totals = records.reduce((acc, item) => {
     const type = meltingBatchType(item);
     const issuedWeight = Number(item.finalWeight || item.sourceWeight || 0);
@@ -57958,27 +58050,6 @@ function renderMeltingDashboard() {
       ${meltingSummaryCard("History", `${totals.total}`, [`Pending ${totals.pending}`, `Received NT ${gram(totals.receivedWeight)}`])}
       ${meltingSummaryCard("XRF Samples", `${xrfTotals.pending} pending`, [`Touch Puliya 99.9 ${gram(xrfTotals.touchPuliyaWeight)}`, `Untreated WSTG ${gram(xrfTotals.wstgWeight)}`])}
     `;
-  }
-
-  const tiles = document.getElementById("melting-history-tiles");
-  if (tiles) {
-    const ordered = [...records].sort((a, b) => meltingHistoryTimestamp(b) - meltingHistoryTimestamp(a));
-    const visible = ordered.slice(0, meltingHistoryVisibleCount);
-    const grouped = new Map();
-    visible.forEach((item) => {
-      const key = meltingHistoryDateKey(item);
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(item);
-    });
-    tiles.innerHTML = records.length
-      ? `${[...grouped.entries()].map(([dateKey, items]) => `
-          <section class="melting-history-date-group">
-            <h4>${escapeHtml(dateKey === "Undated" ? dateKey : formatDate(dateKey))}<span>${items.length} entr${items.length === 1 ? "y" : "ies"}</span></h4>
-            <div class="melting-history-list">${items.map(renderMeltingHistoryListRow).join("")}</div>
-          </section>
-        `).join("")}
-        ${visible.length < ordered.length ? `<button class="ghost-button melting-history-more" type="button" onclick="showMoreMeltingHistory()">Load 100 More (${ordered.length - visible.length} remaining)</button>` : ""}`
-      : '<div class="empty">No melting or casting history yet. Open New Melting to create first batch.</div>';
   }
 }
 
@@ -58620,9 +58691,9 @@ function renderMelting() {
   renderXrfTests();
 }
 
-function renderMeltingActionButtons(item) {
+function renderMeltingActionButtons(item, options = {}) {
   const isReceived = (item.status || "Issued") === "Received";
-  const lockMessage = meltingBatchEditLockMessage(item);
+  const lockMessage = options.checkLock === false ? "" : meltingBatchEditLockMessage(item);
   const locked = Boolean(lockMessage);
   const disabled = locked ? "disabled" : "";
   const title = locked ? `title="${escapeHtml(lockMessage)}"` : "";

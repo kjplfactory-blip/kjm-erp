@@ -2732,6 +2732,21 @@ form.active-operation-page,
   border-left: 4px solid var(--success);
 }
 
+.melting-history-list-row.history-row-warning {
+  border-left: 4px solid var(--warning);
+  background: #fff9eb;
+}
+
+.melting-history-loading,
+.history-render-error {
+  display: grid;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
 .melting-history-list-row > span,
 .melting-history-list-main {
   min-width: 0;
