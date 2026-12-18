@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v816";
+const APP_VERSION = "v817";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 // V815 restores a proven view only; cloud data remains on the V814 schema.
@@ -99,7 +99,8 @@ const SUPABASE_REQUEST_TIMEOUT_MS = 70000;
 const SUPABASE_FULL_LOAD_TIMEOUT_MS = 90000;
 const SUPABASE_REVISION_TIMEOUT_MS = 15000;
 const SUPABASE_WAKE_NOTICE_MS = 8000;
-const SUPABASE_GATEWAY_UNAVAILABLE_STATUSES = new Set([520, 522, 523, 524]);
+const SUPABASE_GATEWAY_UNAVAILABLE_STATUSES = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
+const MASTER_UPLOAD_TIMEOUT_MS = 180000;
 const SUPABASE_SYNC_SIGNAL_TABLE = "erp_sync_signal";
 const SUPABASE_PERFORMANCE_SETUP_FILE = "SUPABASE-ERP-CORE-v706.sql";
 const SUPABASE_INCREMENTAL_SAVE_FUNCTION = "apply_erp_entity_changes_current";
@@ -396,6 +397,9 @@ let loginSessionHeartbeatInProgress = false;
 let loginSessionLastConfirmedAt = 0;
 let supabaseLocalDirty = localStorage.getItem(LOCAL_SYNC_DIRTY_STORAGE_KEY) === "1";
 let syncPausedByOwner = localStorage.getItem(LOCAL_SYNC_PAUSED_STORAGE_KEY) === "1";
+let masterUploadActive = false;
+let incrementalSaveInProgress = false;
+let syncStatusState = "connecting";
 let supabaseLocalRevision = supabaseLocalDirty ? 1 : 0;
 let supabasePendingOperationId = loadPendingSyncOperationId();
 let lastFineSheetAutoSnapshotAt = 0;
@@ -415,6 +419,7 @@ let erpStateIndexedDbPendingRecord = null;
 let erpStateIndexedDbWritePromise = null;
 let erpStateIndexedDbSchedulePromise = null;
 let erpStateIndexedDbScheduleTimer = null;
+let startPendingLocalSnapshot = null;
 let erpStateIndexedDbFailureReported = false;
 let erpStateIndexedDbLastWriteAt = 0;
 let pendingSyncJournalIndexedDbPendingRecord = null;
@@ -1300,6 +1305,7 @@ document.getElementById("logout").addEventListener("click", () => {
 document.getElementById("refresh-live-data").addEventListener("click", refreshLiveData);
 document.getElementById("sync-status")?.addEventListener("click", showSyncDiagnostics);
 document.getElementById("open-sync-control")?.addEventListener("click", openSyncControlDialog);
+document.getElementById("check-cloud-connection")?.addEventListener("click", checkCloudConnection);
 document.getElementById("close-sync-control")?.addEventListener("click", closeSyncControlDialog);
 document.getElementById("close-sync-control-bottom")?.addEventListener("click", closeSyncControlDialog);
 document.getElementById("toggle-live-sync")?.addEventListener("click", toggleLiveSyncByOwner);
@@ -5725,8 +5731,8 @@ function downloadErpDataBackup(options = {}) {
     format: "KJM-ERP-DATA-BACKUP",
     appVersion: APP_VERSION,
     exportedAt,
-    profile: stateBusinessProfile(state),
-    state: structuredClone(state),
+    profile: stateBusinessProfile(settings.snapshot || state),
+    state: settings.snapshot || state,
   };
   const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
   const anchor = document.createElement("a");
@@ -5761,13 +5767,26 @@ async function restoreErpDataBackup(event) {
     if (!backupState || typeof backupState !== "object" || (!profile.score && !(backupState.karigars || []).length)) {
       throw new Error("This file does not contain a valid ERP data backup.");
     }
-    if (!confirm(`Restore this backup on this laptop?\n\nOrders: ${profile.orders}\nLots: ${profile.lots}\nDesigns: ${profile.designs}\nSafe items: ${profile.safeItems}\nBills: ${profile.bills}\n\nAfter checking the restored data, click Upload Data to restore it to live sync.`)) return;
-    state = normalizeState(backupState);
+    if (masterUploadActive || supabaseIsSaving || incrementalSaveInProgress) {
+      return alert("A save is still in progress. Wait for it to finish before restoring a backup.");
+    }
+    if (!confirm(`Restore this backup on this laptop?\n\nOrders: ${profile.orders}\nLots: ${profile.lots}\nDesigns: ${profile.designs}\nSafe items: ${profile.safeItems}\nBills: ${profile.bills}\n\nSync will pause. After checking the restored data, click Upload Data to restore it to live sync.`)) return;
+    const restored = normalizeState(backupState);
+    const previous = state;
+    const wasFallback = stateLoadedFromFallback;
+    setSyncPausedByOwner(true);
+    stopAutomaticSyncActivity();
+    supabasePendingCloudState = null;
+    state = restored;
     stateLoadedFromFallback = false;
-    saveStateLocalOnly();
+    if (!saveStateLocalOnly()) {
+      state = previous;
+      stateLoadedFromFallback = wasFallback;
+      throw new Error("Local storage could not save the restored copy. Sync stays paused.");
+    }
     supabaseStartupProtectionActive = true;
     render();
-    setSyncStatus("saving", "Backup Restored Locally", "Check the restored data, then Owner can click Upload Data.");
+    setSyncStatus("offline", "Backup Restored Locally - Sync Paused", "Check the restored data, then Owner can click Upload Data.");
     alert("Backup restored on this laptop. Check the records, then click Upload Data to send this recovered copy to all laptops.");
   } catch (error) {
     alert(`Backup could not be restored. ${error.message || error}`);
@@ -6490,6 +6509,14 @@ function monitorErpStateIndexedDbWrite(writePromise, context = "ERP data ", opti
   return true;
 }
 
+async function flushLocalSnapshot() {
+  if (!browserHasIndexedDb()) return !localStorageCompactMode;
+  if (erpStateIndexedDbWritePromise) await erpStateIndexedDbWritePromise;
+  const saved = queueFullErpStateToIndexedDb(state);
+  startPendingLocalSnapshot?.();
+  return Boolean(await saved);
+}
+
 function queueFullErpStateToIndexedDb(source = state) {
   if (!browserHasIndexedDb() || !source || typeof source !== "object") return null;
   erpStateIndexedDbPendingRecord = {
@@ -6504,15 +6531,20 @@ function queueFullErpStateToIndexedDb(source = state) {
     const elapsed = Date.now() - erpStateIndexedDbLastWriteAt;
     const delay = Math.max(ERP_FULL_LOCAL_SNAPSHOT_IDLE_DELAY_MS, ERP_FULL_LOCAL_SNAPSHOT_MIN_INTERVAL_MS - elapsed);
     const beginWrite = () => {
+      if (startPendingLocalSnapshot !== beginWrite) return;
+      startPendingLocalSnapshot = null;
+      clearTimeout(erpStateIndexedDbScheduleTimer);
       erpStateIndexedDbScheduleTimer = null;
       erpStateIndexedDbSchedulePromise = null;
       erpStateIndexedDbWritePromise = (async () => {
         const record = erpStateIndexedDbPendingRecord;
         erpStateIndexedDbPendingRecord = null;
         if (record) {
+          record.entityRevision = supabaseEntityRevision;
+          record.legacyRevision = supabaseEntityLegacyRevision;
           await writeErpStateIndexedDbRecord(record);
           erpStateIndexedDbLastWriteAt = Date.now();
-          if (localStorageCompactMode) writeErpStateIndexedDbPointer(record);
+          if (localStorageCompactMode && !writeErpStateIndexedDbPointer(record)) return false;
         }
         return true;
       })().catch((error) => {
@@ -6524,6 +6556,7 @@ function queueFullErpStateToIndexedDb(source = state) {
       });
       erpStateIndexedDbWritePromise.then(resolve);
     };
+    startPendingLocalSnapshot = beginWrite;
     erpStateIndexedDbScheduleTimer = setTimeout(() => {
       if (typeof window.requestIdleCallback === "function") {
         window.requestIdleCallback(beginWrite, { timeout: 60000 });
@@ -6646,6 +6679,13 @@ async function restoreFullErpStateFromIndexedDb() {
     if (supabaseLastLocalChangeAt > 0) return false;
     state = restored;
     stateLoadedFromFallback = false;
+    // The small revision marker can advance before the large local snapshot reaches disk.
+    // Replay from the actual snapshot on restart, preserving the pending journal separately.
+    if (Number.isSafeInteger(record.entityRevision) && Number.isSafeInteger(record.legacyRevision)
+      && record.entityRevision < supabaseEntityRevision) {
+      supabaseEntityRevision = record.entityRevision;
+      supabaseEntityLegacyRevision = record.legacyRevision;
+    }
     lastLocallyPersistedState = await cloneStateForSyncBaselineResponsive(state);
     catalogueItems = state.catalogueItems || [];
     rememberFactoryResetMarker(stateFactoryResetAt(state));
@@ -7579,6 +7619,7 @@ function stopAutomaticSyncActivity() {
 }
 
 async function toggleLiveSyncByOwner() {
+  if (masterUploadActive) return;
   const action = syncPausedByOwner ? "resume live sync on this laptop" : "pause live sync on this laptop";
   if (!requireOwnerPasswordAlways(action)) return;
   if (!syncPausedByOwner) {
@@ -7597,7 +7638,7 @@ async function toggleLiveSyncByOwner() {
     return;
   }
   if (!supabaseInitialReadComplete || !supabaseCloudBaselineVerified) {
-    await loadSupabaseState({ manual: true, preservePending: true, ownerOverride: true });
+    if (!await loadSupabaseState({ manual: true, preservePending: true, ownerOverride: true })) return;
   }
   startSupabaseAutoRefresh();
   if (pendingSyncMutationsHasChanges()) queueSupabaseSave({ delayMs: 120 });
@@ -7605,6 +7646,8 @@ async function toggleLiveSyncByOwner() {
 }
 
 async function clearPendingSyncQueueByOwner() {
+  if (masterUploadActive) return;
+  if (supabaseIsSaving || supabaseIsLoading || incrementalSaveInProgress) return alert("Wait for the current cloud operation to finish first.");
   if (!requireOwnerPasswordAlways("ignore the pending sync queue on this laptop")) return;
   const pendingCount = pendingSyncMutationCount();
   if (!pendingCount) {
@@ -7615,8 +7658,13 @@ async function clearPendingSyncQueueByOwner() {
   if (!confirm(`IGNORE ${pendingCount} QUEUED CHANGE${pendingCount === 1 ? "" : "S"}?\n\nThis removes only unsent sync instructions. Job Cards, PR items, Bills, Designs, inventory, and the complete local ERP copy will remain intact.\n\nLive Sync will remain paused afterward for safety.`)) return;
 
   await localFullStateRecoveryPromise;
+  const localRevision = supabaseLocalRevision;
   if (!persistStateToBrowser({ context: "before ignoring pending sync queue", alertOnFailure: true })) return;
+  if (!await flushLocalSnapshot()) return alert("The full local copy was not saved. Queue kept.");
   const cleanBaseline = await cloneStateForSyncBaselineResponsive(state);
+  if (supabaseLocalRevision !== localRevision || pendingSyncMutationCount() !== pendingCount || supabaseIsSaving || incrementalSaveInProgress) {
+    return alert("Work changed while saving the backup. Queue kept.");
+  }
   pendingSyncMutations = emptyPendingSyncMutations();
   pendingSyncMutations.savedAt = Date.now();
   persistPendingSyncMutations();
@@ -8819,7 +8867,7 @@ function handleSupabaseVersionWriteBlock(error) {
   return true;
 }
 
-async function fetchSupabaseTableRow(table, rowId, columns = "*", timeoutMs = SUPABASE_FULL_LOAD_TIMEOUT_MS, keyColumn = "id") {
+async function fetchSupabaseTableRow(table, rowId, columns = "*", timeoutMs = SUPABASE_FULL_LOAD_TIMEOUT_MS, keyColumn = "id", operationId = "") {
   if (!window.fetch) return { data: null, error: new Error("Browser fetch is not available.") };
   const baseUrl = normalizeSupabaseUrl(supabaseSettings.url);
   const rowKey = keyColumn === "state_id" ? "state_id" : "id";
@@ -8828,6 +8876,7 @@ async function fetchSupabaseTableRow(table, rowId, columns = "*", timeoutMs = SU
     [rowKey]: `eq.${rowId}`,
     limit: "1",
   });
+  if (operationId) params.set("operation_id", `eq.${operationId}`);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -8946,99 +8995,90 @@ async function fetchIncrementalSyncMeta(timeoutMs = SUPABASE_REVISION_TIMEOUT_MS
   return result;
 }
 
+async function readSyncPage(table, params, masterCheck = false) {
+  const url = `${normalizeSupabaseUrl(supabaseSettings.url)}/rest/v1/${table}?${params}`;
+  // Retry only the failed read, never replay an entire upload or accept a broken page as the last page.
+  for (let attempt = 0; ; attempt++) {
+    if (syncPausedByOwner && !(masterCheck && masterUploadActive && isOwner())) throw new Error("Live sync paused.");
+    try {
+      const response = await supabaseFetch(url, { headers: supabaseRestHeaders({ Accept: "application/json" }), cache: "no-store" });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        const error = new Error(payload.message || payload.error || `HTTP ${response.status}`);
+        error.code = payload.code || `HTTP_${response.status}`;
+        error.status = response.status;
+        throw error;
+      }
+      const page = await response.json();
+      if (!Array.isArray(page)) throw new Error("Invalid cloud record page.");
+      return page;
+    } catch (error) {
+      if (attempt >= 2 || !isTransientSupabaseError(error)) throw error;
+      await new Promise(resolve => setTimeout(resolve, (1200 * 2 ** attempt) + Math.random() * 500));
+    }
+  }
+}
+
 async function fetchIncrementalChanges(afterRevision = 0, throughRevision = 0) {
-  const baseUrl = normalizeSupabaseUrl(supabaseSettings.url);
-  const headers = {
-    apikey: supabaseSettings.anonKey,
-    Authorization: `Bearer ${supabaseSettings.anonKey}`,
-    Accept: "application/json",
-  };
   const rows = [];
   const pageSize = 1000;
-  for (let offset = 0; offset < 20000; offset += pageSize) {
-    const params = new URLSearchParams({
-      select: "revision,collection,record_id,operation,data,updated_at",
-      state_id: `eq.${supabaseStateId}`,
-      order: "revision.asc,collection.asc,record_id.asc",
-      limit: String(pageSize),
-      offset: String(offset),
-    });
-    const lowerRevision = Math.max(0, Number(afterRevision || 0));
-    if (Number(throughRevision || 0) > 0) {
-      params.set("and", `(revision.gt.${lowerRevision},revision.lte.${Number(throughRevision)})`);
-    } else {
-      params.set("revision", `gt.${lowerRevision}`);
+  const lower = Math.max(0, Number(afterRevision || 0));
+  const params = new URLSearchParams({
+    select: "revision,collection,record_id,operation,data,updated_at",
+    state_id: `eq.${supabaseStateId}`,
+    order: "revision.asc,collection.asc,record_id.asc",
+    limit: String(pageSize),
+  });
+  if (Number(throughRevision) > 0) params.set("and", `(revision.gt.${lower},revision.lte.${Number(throughRevision)})`);
+  else params.set("revision", `gt.${lower}`);
+  try {
+    while (rows.length < 20000) {
+      params.set("offset", String(rows.length));
+      const page = await readSyncPage(SUPABASE_INCREMENTAL_CHANGES_TABLE, params);
+      rows.push(...page);
+      if (page.length < pageSize) return { data: rows, error: null };
+      await yieldToErpScreen();
     }
-    let response;
-    try {
-      response = await withSupabaseTimeout(
-        supabaseFetch(`${baseUrl}/rest/v1/${SUPABASE_INCREMENTAL_CHANGES_TABLE}?${params.toString()}`, { headers }),
-        "Incremental cloud changes timed out.",
-        SUPABASE_REQUEST_TIMEOUT_MS,
-      );
-    } catch (error) {
-      return { data: null, error };
-    }
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      const error = new Error(payload.message || payload.error || `${response.status} ${response.statusText}`);
-      error.code = payload.code || `HTTP_${response.status}`;
-      if (isMissingIncrementalSyncError(error)) supabaseIncrementalSyncAvailable = false;
-      return { data: null, error };
-    }
-    const page = await response.json().catch(() => []);
-    rows.push(...(Array.isArray(page) ? page : []));
-    await yieldToErpScreen();
-    if (!Array.isArray(page) || page.length < pageSize) break;
+    return { requiresFullLoad: true };
+  } catch (error) {
+    return { data: null, error };
   }
-  return { data: rows, error: null };
 }
 
 async function fetchIncrementalCurrentRecords() {
-  const baseUrl = normalizeSupabaseUrl(supabaseSettings.url);
-  const headers = {
-    apikey: supabaseSettings.anonKey,
-    Authorization: `Bearer ${supabaseSettings.anonKey}`,
-    Accept: "application/json",
-  };
   const rows = [];
-  const pageSize = 100;
-  for (let offset = 0; offset < 50000; offset += pageSize) {
-    const params = new URLSearchParams({
-      select: "collection,record_id,data,revision",
-      state_id: `eq.${supabaseStateId}`,
-      deleted: "eq.false",
-      order: "collection.asc,record_id.asc",
-      limit: String(pageSize),
-      offset: String(offset),
-    });
-    let response;
-    try {
-      response = await withSupabaseTimeout(
-        supabaseFetch(`${baseUrl}/rest/v1/${SUPABASE_INCREMENTAL_RECORDS_TABLE}?${params.toString()}`, { headers }),
-        "Normalized ERP bootstrap timed out.",
-        SUPABASE_FULL_LOAD_TIMEOUT_MS,
-      );
-    } catch (error) {
-      return { data: null, error };
+  const pageSize = 250;
+  const params = new URLSearchParams({
+    select: "collection,record_id,data,revision",
+    state_id: `eq.${supabaseStateId}`,
+    deleted: "eq.false",
+    order: "collection.asc,record_id.asc",
+    limit: String(pageSize),
+  });
+  try {
+    for (;;) {
+      params.set("offset", String(rows.length));
+      const page = await readSyncPage(SUPABASE_INCREMENTAL_RECORDS_TABLE, params);
+      rows.push(...page);
+      if (page.length < pageSize) return { data: rows, error: null };
+      setSyncStatus("connecting", "Reading cloud copy", `${rows.length} records received. Checking remaining records.`);
+      await yieldToErpScreen();
     }
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      const error = new Error(payload.message || payload.error || `${response.status} ${response.statusText}`);
-      error.code = payload.code || `HTTP_${response.status}`;
-      return { data: null, error };
-    }
-    const page = await response.json().catch(() => []);
-    rows.push(...(Array.isArray(page) ? page : []));
-    await yieldToErpScreen();
-    if (!Array.isArray(page) || page.length < pageSize) break;
+  } catch (error) {
+    return { data: null, error };
   }
-  return { data: rows, error: null };
 }
+
 
 async function loadFullStateFromIncrementalRecords(meta = {}, options = {}) {
   const result = await fetchIncrementalCurrentRecords();
-  if (result?.error || !result?.data?.length) return { ok: false, error: result?.error };
+  if (result?.error || !result?.data?.length) return { ok: false, error: result?.error || new Error("Cloud records missing. Local copy kept.") };
+  if (syncPausedByOwner) return { ok: false, error: new Error("Live sync paused.") };
+  const check = await fetchIncrementalSyncMeta();
+  if (check.error || Number(check.data?.revision) !== Number(meta.revision)
+    || Number(check.data?.legacy_revision) !== Number(meta.legacy_revision)) {
+    return { ok: false, error: check.error || new Error("Cloud revision changed during download. The incomplete copy was discarded.") };
+  }
   const rebuilt = {};
   let workStartedAt = performance.now();
   for (const row of result.data) {
@@ -9054,15 +9094,24 @@ async function loadFullStateFromIncrementalRecords(meta = {}, options = {}) {
     }
   }
   const cloudState = await normalizeStateForRuntimeResponsive(rebuilt);
+  if (isEmptyBusinessState(cloudState)) return { ok: false, error: new Error("Empty cloud copy. Local records kept.") };
+  const startRevision = supabaseLocalRevision;
   const localChangesPreserved = pendingSyncMutationsHasChanges();
-  state = localChangesPreserved
+  const nextState = localChangesPreserved
     ? await normalizeStateForRuntimeResponsive(applyPendingSyncMutationsToCloud(cloudState, pendingSyncMutations))
     : cloudState;
+  const baseline = await cloneStateForSyncBaselineResponsive(cloudState);
+  if (syncPausedByOwner || startRevision !== supabaseLocalRevision) {
+    return { ok: false, error: new Error("Local work changed during download. Local copy kept.") };
+  }
+  state = nextState;
   invalidateUniversalSearchIndex();
   stateLoadedFromFallback = false;
   catalogueItems = state.catalogueItems || [];
-  lastLocallyPersistedState = await cloneStateForSyncBaselineResponsive(cloudState);
-  persistStateToBrowser({ context: "Normalized live ERP" });
+  lastLocallyPersistedState = baseline;
+  if (!persistStateToBrowser({ context: "Normalized live ERP" })) {
+    return { ok: false, error: new Error("Local storage failed. Cloud revision has not advanced on this laptop.") };
+  }
   persistEntitySyncRevisions(meta.revision, meta.legacy_revision);
   supabaseInitialReadComplete = true;
   supabaseCloudBaselineVerified = true;
@@ -9197,8 +9246,9 @@ async function primeIncrementalSyncAfterFullLoad() {
 
 async function loadIncrementalSupabaseState(options = {}) {
   const metaResult = await fetchIncrementalSyncMeta();
+  if (syncPausedByOwner) return { handled: true, ok: false };
   if (metaResult?.missing) return { handled: false, ok: false };
-  if (metaResult?.error || !metaResult?.data) return { handled: true, ok: false, error: metaResult?.error };
+  if (metaResult?.error || !metaResult?.data) return { handled: true, ok: false, error: metaResult?.error || new Error("No cloud revision returned.") };
   const meta = metaResult.data;
   const cloudRevision = Number(meta.revision || 0);
   const cloudLegacyRevision = Number(meta.legacy_revision || 0);
@@ -9223,26 +9273,31 @@ async function loadIncrementalSupabaseState(options = {}) {
       : options);
     return bootstrap.ok
       ? { handled: true, ok: true, bootstrapped: true }
-      : { handled: false, ok: false, requiresFullLoad: true, meta, error: bootstrap.error };
+      : { handled: true, ok: false, error: bootstrap.error };
   }
   if (cloudRevision <= supabaseEntityRevision) {
+    if (cloudRevision < supabaseEntityRevision) return { handled: true, ok: false, error: new Error("Cloud revision is behind this laptop. Local copy kept.") };
     supabaseInitialReadComplete = true;
     supabaseCloudBaselineVerified = true;
     supabaseVerifiedCloudProfile = stateBusinessProfile(state);
     supabaseVerifiedCloudUpdatedAt = meta.updated_at || supabaseVerifiedCloudUpdatedAt;
+    supabaseLastCloudUpdatedAt = meta.updated_at || supabaseLastCloudUpdatedAt;
     supabaseStartupProtectionActive = false;
+    setSyncStatus("online", "Live Sync: Checked", `Cloud revision ${cloudRevision} confirmed.`);
     return { handled: true, ok: true };
   }
   if (options.auto && isUserActivelyEditing()) {
     setSyncStatus("connecting", "New Data Waiting", "Another laptop saved new data. It will load after the open form is closed.");
-    return { handled: true, ok: true, deferred: true };
+    return { handled: true, ok: false, deferred: true };
   }
   const changesResult = await fetchIncrementalChanges(supabaseEntityRevision, cloudRevision);
+  if (syncPausedByOwner) return { handled: true, ok: false };
   if (changesResult?.error) return { handled: true, ok: false, error: changesResult.error };
   const rows = changesResult?.data || [];
   const highestReceived = rows.reduce((highest, row) => Math.max(highest, Number(row.revision || 0)), 0);
-  if (!rows.length || highestReceived < cloudRevision) {
-    return { handled: false, ok: false, requiresFullLoad: true, meta };
+  if (!rows.length || highestReceived < cloudRevision || changesResult.requiresFullLoad) {
+    const bootstrap = await loadFullStateFromIncrementalRecords(meta, { ...options, preservePending: true });
+    return { handled: true, ok: bootstrap.ok, error: bootstrap.error };
   }
   const changedCollections = new Set(rows.map((row) => String(row.collection || "")).filter(Boolean));
   const changedStateKeys = new Set(rows.map((row) => row.collection === "@value"
@@ -9313,7 +9368,8 @@ async function supabaseFetch(input, init = {}) {
   const abortFromUpstream = () => controller.abort();
   if (upstreamSignal?.aborted) controller.abort();
   else upstreamSignal?.addEventListener?.("abort", abortFromUpstream, { once: true });
-  const timer = setTimeout(() => controller.abort(), SUPABASE_REQUEST_TIMEOUT_MS);
+  const masterRequest = String(input?.url || input).includes(`/rpc/${SUPABASE_FULL_REPLACE_FUNCTION}`);
+  const timer = setTimeout(() => controller.abort(), masterRequest ? MASTER_UPLOAD_TIMEOUT_MS : SUPABASE_REQUEST_TIMEOUT_MS);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } catch (error) {
@@ -9329,7 +9385,7 @@ function createFetchSupabaseClient(url, anonKey) {
   const baseUrl = normalizeSupabaseUrl(url);
   const headers = (extra = {}) => ({
     apikey: anonKey,
-    Authorization: `Bearer ${anonKey}`,
+    ...(/^eyJ/i.test(anonKey) ? { Authorization: `Bearer ${anonKey}` } : {}),
     ...extra,
   });
   const asError = async (response) => {
@@ -9545,6 +9601,11 @@ function friendlySyncLabel(status = "", message = "") {
 function setSyncStatus(status, message, detail = "") {
   const pill = document.getElementById("sync-status");
   const pendingCount = pendingSyncMutationCount();
+  if (status === "online" && (pendingCount || supabaseLocalDirty)) {
+    status = "saving";
+    message = "Live Sync: Local Changes Pending";
+  }
+  syncStatusState = status;
   if (pill) {
     pill.className = `sync-pill ${status}`;
     pill.textContent = friendlySyncLabel(status, message);
@@ -9563,14 +9624,17 @@ function setSyncStatus(status, message, detail = "") {
 function renderDashboardCloudState() {
   const target = document.getElementById("dashboard-cloud-state");
   if (!target) return;
-  const revision = Math.max(Number(supabaseEntityRevision || 0), Number(supabaseLastSignalRevision || 0));
+  const revision = Number(supabaseEntityRevision || 0);
   const updatedAt = supabaseVerifiedCloudUpdatedAt || supabaseLastCloudUpdatedAt || "";
   const timeText = updatedAt && !Number.isNaN(new Date(updatedAt).getTime())
     ? new Date(updatedAt).toLocaleString("en-IN")
     : "waiting for cloud verification";
   const pendingCount = pendingSyncMutationCount();
-  target.textContent = `Cloud revision ${revision || "-"} / ${timeText}${pendingCount ? ` / ${pendingCount} queued` : " / synchronized"}`;
-  target.classList.toggle("pending", Boolean(pendingCount || supabaseLocalDirty));
+  const synced = !syncPausedByOwner && syncStatusState === "online" && supabaseCloudBaselineVerified
+    && !supabaseStartupProtectionActive && !pendingCount && !supabaseLocalDirty && !supabasePendingCloudState;
+  const label = syncPausedByOwner ? "paused" : pendingCount ? `${pendingCount} queued` : synced ? "synchronized" : "not verified";
+  target.textContent = `Cloud revision ${revision || "-"} / ${timeText} / ${label}`;
+  target.classList.toggle("pending", !synced);
 }
 
 function showSyncDiagnostics() {
@@ -9581,7 +9645,7 @@ function showSyncDiagnostics() {
     ? "Paused by Owner on this laptop"
     : supabaseIncrementalSyncAvailable === true
     ? (supabaseRealtimeChannel ? "Changed-record Realtime + safety check" : "Changed-record safety check")
-    : (supabaseClient ? `Setup required: run ${SUPABASE_PERFORMANCE_SETUP_FILE}` : "Local safety mode");
+    : (supabaseClient ? "Waiting for cloud verification" : "Local safety mode");
   const pendingCount = pendingSyncMutationCount();
   const operation = supabasePendingOperationId ? supabasePendingOperationId.slice(-8).toUpperCase() : "None";
   alert([
@@ -9593,8 +9657,8 @@ function showSyncDiagnostics() {
     `Pending record changes: ${pendingCount}`,
     `Protected save operation: ${operation}`,
     "Save protection: Normalized transaction + operation ID",
-    `Changed-record sync: ${supabaseIncrementalSyncAvailable === true ? "Enabled" : `Run ${SUPABASE_PERFORMANCE_SETUP_FILE}`}`,
-    `Cloud revision: ${supabaseLastSignalRevision || "Checking"}`,
+    `Changed-record sync: ${supabaseIncrementalSyncAvailable === true ? "Enabled" : "Not verified"}`,
+    `Cloud revision: ${supabaseEntityRevision || "Checking"}`,
     "",
     "Local data stays protected until Supabase confirms the save.",
   ].join("\n"));
@@ -9663,7 +9727,15 @@ function scheduleSupabaseReconnect(error = null) {
       return;
     }
     if (!supabaseInitialReadComplete || !supabaseCloudBaselineVerified) {
-      await loadSupabaseState({ initial: true, retry: true });
+      const loaded = await loadSupabaseState({ initial: true, retry: true });
+      if (loaded && supabaseCloudBaselineVerified && !syncPausedByOwner) {
+        primeCentralSerialPoolsV703();
+        startSupabaseAutoRefresh();
+        runPostCloudMigrations();
+        retryPendingLocalCloudSave();
+      } else if (!supabaseReconnectTimer && !supabaseStartupProtectionActive) {
+        scheduleSupabaseReconnect();
+      }
       return;
     }
     if (supabaseLocalDirty) {
@@ -9738,6 +9810,7 @@ function startSupabaseRealtime() {
         table: SUPABASE_SYNC_SIGNAL_TABLE,
         filter: `id=eq.${supabaseStateId}`,
       }, (payload) => {
+        if (syncPausedByOwner) return;
         const row = payload.new || {};
         supabaseLastSuccessfulContactAt = Date.now();
         const incomingRevision = syncSignalRevision(row);
@@ -9747,10 +9820,11 @@ function startSupabaseRealtime() {
         }
       })
       .subscribe((status) => {
+        if (syncPausedByOwner) return;
         if (status === "SUBSCRIBED") {
           supabaseSyncSignalAvailable = true;
           supabaseLastSuccessfulContactAt = Date.now();
-          setSyncStatus("online", "Live Sync: Realtime");
+          if (!supabaseRetryRemainingMs() && supabaseCloudBaselineVerified) setSyncStatus("online", "Live Sync: Realtime");
         }
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           const failedChannel = supabaseRealtimeChannel;
@@ -10390,10 +10464,7 @@ async function refreshLiveData() {
     });
     return;
   }
-  const incremental = await loadIncrementalSupabaseState({ manual: true, conflict: true, preservePending: true });
-  const loaded = incremental?.handled
-    ? Boolean(incremental.ok)
-    : await loadSupabaseState({ manual: true, preservePending: true });
+  const loaded = await loadSupabaseState({ manual: true, conflict: true, preservePending: true });
   if (pendingSyncMutationsHasChanges() && !supabaseSaveTimer && !supabaseIsSaving) {
     queueSupabaseSave({ delayMs: 120 });
   }
@@ -10402,44 +10473,230 @@ async function refreshLiveData() {
   }
 }
 
-async function pushLocalDataToCloud() {
-  if (!isOwner()) {
-    alert("Only Owner can upload this laptop data to cloud.");
-    return;
-  }
-  if (!supabaseClient) {
-    await initializeSupabase({ manual: true, ownerOverride: true });
-  }
-  if (!supabaseClient) {
-    alert("Live sync is not connected on this laptop. Check internet and refresh the website.");
-    return;
-  }
-  if (!requireOwnerPasswordAlways("make this laptop the live ERP master")) return;
-  const profile = stateBusinessProfile(state);
-  if (!profile.score || isEmptyBusinessState(state)) {
-    alert("This laptop does not contain a verified working ERP copy. Master upload was stopped.");
-    return;
-  }
-  if (!confirm(`MAKE THIS LAPTOP MASTER?\n\nOrders: ${profile.orders}\nLots: ${profile.lots}\nDesigns: ${profile.designs}\nBills: ${profile.bills}\nSafe items: ${profile.safeItems}\n\nA recovery file will download first. The protected cloud revision will then be replaced and other laptops will receive this exact ERP copy.`)) return;
-  const backupDownloaded = downloadErpDataBackup({ filePrefix: "KJM-ERP-BEFORE-MASTER-UPLOAD" });
-  if (!backupDownloaded) {
-    alert("The recovery backup could not be downloaded, so the master upload was stopped.");
-    return;
-  }
-  setSyncStatus("saving", "Master Upload In Progress", "Recovery copy downloaded. Validating and replacing the protected live revision.");
-  supabasePendingCloudState = null;
-  const saved = await syncStateToSupabase({ force: true, ownerOverride: true });
-  if (!saved) return;
-  setSyncPausedByOwner(false);
-  startSupabaseAutoRefresh();
-  setFactoryResetProtection(false);
-  const metaResult = await fetchIncrementalSyncMeta(SUPABASE_FULL_LOAD_TIMEOUT_MS);
-  const meta = metaResult?.data || {};
-  const revisionText = Number(meta.revision || 0) ? `Revision ${Number(meta.revision)}` : "latest revision";
-  const updateText = meta.updated_at ? new Date(meta.updated_at).toLocaleString("en-IN") : new Date().toLocaleString("en-IN");
-  setSyncStatus("online", "Master Upload Verified", `${revisionText} / ${updateText}`);
-  alert(`This laptop is now the live ERP master.\n\n${revisionText}\nCloud time: ${updateText}\nOther connected laptops will receive the update automatically.`);
+function cloudFailureReason(error) {
+  const status = Number(error?.status || String(error?.code || "").replace(/^HTTP_/, ""));
+  if (isSupabaseGatewayUnavailableError(error)) return `Supabase gateway unavailable (HTTP ${status || error.code}).`;
+  if (isSupabaseTimeoutError(error)) return "Supabase timed out.";
+  if (isSupabaseDatabaseUnavailableError(error)) return "Supabase cannot connect to the database.";
+  if (status === 401 || status === 403 || error?.code === "42501") return "Supabase denied access. Check project permissions.";
+  return String(error?.message || error || "No valid cloud reply.").replace(/\s+/g, " ").slice(0, 180);
 }
+
+async function readCloudRevision() {
+  if (!supabaseSettings.url || !supabaseSettings.anonKey) throw new Error("Supabase is not configured.");
+  const { data, error } = await fetchIncrementalSyncMeta();
+  if (error) throw error;
+  if (!data?.updated_at || !Number.isSafeInteger(Number(data.revision)) || Number(data.revision) < 1
+    || !Number.isSafeInteger(Number(data.legacy_revision)) || data.legacy_revision == null) {
+    throw new Error("No valid cloud revision was returned. Check project access.");
+  }
+  return data;
+}
+
+function masterReceiptKey() {
+  return `kjm-master-upload:${supabaseStateId}`;
+}
+
+async function findMasterReceipt(ticket, meta) {
+  const { data, error } = await fetchSupabaseTableRow("erp_entity_operations", supabaseStateId,
+    "operation_id,revision,legacy_revision,saved_at", SUPABASE_REVISION_TIMEOUT_MS, "state_id", ticket.id);
+  if (error) throw error;
+  if (!data) return null;
+  if (data.operation_id !== ticket.id || Number(data.revision) !== ticket.revision
+    || Number(data.legacy_revision) !== ticket.legacy || Number(meta.revision) < ticket.revision
+    || Number(meta.legacy_revision) !== ticket.legacy) {
+    throw new Error("The upload receipt and live revision do not match. Check the cloud copy before continuing.");
+  }
+  return data;
+}
+
+async function checkCloudConnection() {
+  const button = document.getElementById("check-cloud-connection");
+  const result = document.getElementById("cloud-check-result");
+  if (button.disabled || masterUploadActive) return;
+  button.disabled = true;
+  result.textContent = "Checking Supabase...";
+  try {
+    const meta = await readCloudRevision();
+    result.textContent = `Connected. Cloud revision ${meta.revision} / ${new Date(meta.updated_at).toLocaleString("en-IN")}.`;
+    const ticket = JSON.parse(localStorage.getItem(masterReceiptKey()) || "null");
+    if (ticket) {
+      const receipt = await findMasterReceipt(ticket, meta);
+      result.textContent += receipt ? ` Master upload confirmed at revision ${receipt.revision}.` : " Last master upload is not confirmed.";
+    }
+  } catch (error) {
+    result.textContent = `Check failed. ${cloudFailureReason(error)} No ERP records changed.`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// Match the protected replacement function's record keys. It skips duplicate IDs.
+function checkMasterRecordIds(snapshot) {
+  for (const [key, rows] of Object.entries(snapshot)) {
+    if (!Array.isArray(rows) || !rows.length || !rows.every(row => row?.id != null && String(row.id) !== "")) continue;
+    if (new Set(rows.map(row => String(row.id))).size !== rows.length) {
+      throw new Error(`Duplicate record IDs in ${key}. Resolve duplicates before replacing cloud data.`);
+    }
+  }
+}
+
+async function compareMasterRecords(snapshot) {
+  const differences = [];
+  let cloudOnly = 0;
+  for (const collection of ["orders", "lots", "bills"]) {
+    const local = snapshot[collection];
+    if (!Array.isArray(local) || local.some(row => row?.id == null || !String(row.id).trim())) {
+      throw new Error(`The local ${collection} list is missing or contains an invalid record ID.`);
+    }
+    const remaining = new Set(local.map(row => String(row.id)));
+    const live = new Set();
+    const params = new URLSearchParams({
+      select: "record_id", state_id: `eq.${supabaseStateId}`, deleted: "eq.false",
+      collection: `eq.${collection}`, order: "record_id.asc", limit: "1000",
+    });
+    let unmatched = 0;
+    for (;;) {
+      params.set("offset", String(live.size));
+      const rows = await readSyncPage(SUPABASE_INCREMENTAL_RECORDS_TABLE, params, true);
+      for (const { record_id: id } of rows) {
+        if (!id || live.has(id)) throw new Error("Cloud records changed during the comparison. Try the check again.");
+        live.add(id);
+        if (!remaining.delete(String(id))) unmatched++;
+      }
+      if (rows.length < 1000) break;
+    }
+    cloudOnly += unmatched;
+    differences.push(`${collection}: ${remaining.size} laptop only / ${unmatched} cloud only`);
+  }
+  return { cloudOnly, summary: differences.join("\n") };
+}
+
+async function pushLocalDataToCloud() {
+  if (masterUploadActive) return;
+  if (!isOwner()) return alert("Only Owner can upload this laptop data to cloud.");
+  if (!requireOwnerPasswordAlways("make this laptop the live ERP master")) return;
+  masterUploadActive = true;
+  const button = document.getElementById("push-live-data");
+  if (button) button.disabled = true;
+  let stage = "Preparing local copy";
+  let sent = false;
+  let verified = false;
+  try {
+    await localFullStateRecoveryPromise;
+    if (!isOwner()) return;
+    if (supabaseVersionWriteBlocked) return alert("Open the latest ERP before uploading.");
+    if (supabaseIsSaving || supabaseIsLoading || supabaseIsConnecting || incrementalSaveInProgress) {
+      return alert("A cloud read or save is in progress. Pause Sync in Sync Control, wait for it to finish, then use Upload Data.");
+    }
+    const profile = stateBusinessProfile(state);
+    if (!profile.score || stateLoadedFromFallback || isEmptyBusinessState(state)) {
+      return alert("This laptop does not contain a verified working ERP copy. Master upload was stopped.");
+    }
+    if (!confirm(`MAKE THIS LAPTOP MASTER?\n\nOrders: ${profile.orders}\nLots: ${profile.lots}\nDesigns: ${profile.designs}\nBills: ${profile.bills}\nSafe items: ${profile.safeItems}\n\nSync will pause and a local backup will download. Verify the backup and cloud revision before replacing all cloud records. Sync stays paused until verified or manually resumed.`)) return;
+
+    setSyncPausedByOwner(true);
+    stopAutomaticSyncActivity();
+    const localRevision = supabaseLocalRevision;
+    const mutationSerial = Number(pendingSyncMutations.serial || 0);
+    const snapshot = structuredClone(state);
+    if (!downloadErpDataBackup({ filePrefix: "KJM-ERP-BEFORE-MASTER-UPLOAD", snapshot })) {
+      throw new Error("Could not start the local backup.");
+    }
+    checkMasterRecordIds(snapshot);
+    if (!await flushLocalSnapshot()) throw new Error("The local copy could not be saved. Queue kept.");
+    stage = "Checking cloud revision";
+    setSyncStatus("saving", "Master Upload", stage);
+    if (!supabaseClient) supabaseClient = await createSupabaseClient();
+    const meta = await readCloudRevision();
+    if (appVersionBuild(meta.app_version) > APP_BUILD) throw new Error("Cloud data is from a newer ERP. Open the latest version.");
+    const previous = JSON.parse(localStorage.getItem(masterReceiptKey()) || "null");
+    if (previous) {
+      const receipt = await findMasterReceipt(previous, meta);
+      if (receipt) {
+        localStorage.removeItem(masterReceiptKey());
+        setSyncStatus("offline", "Sync Paused", `Previous master upload confirmed at revision ${receipt.revision}.`);
+        return alert(`The previous master upload was confirmed at revision ${receipt.revision}. No repeat upload was sent. Use Resume Sync to receive any later changes.`);
+      }
+      if (Number(meta.revision) >= previous.revision) {
+        localStorage.removeItem(masterReceiptKey());
+        throw new Error("Cloud data changed since the unconfirmed upload. Check that copy before starting a new replacement.");
+      }
+    }
+    stage = "Comparing job, lot and bill IDs";
+    setSyncStatus("saving", "Master Upload", stage);
+    const comparison = await compareMasterRecords(snapshot);
+    if (localRevision !== supabaseLocalRevision || mutationSerial !== Number(pendingSyncMutations.serial || 0) || !isOwner()) {
+      throw new Error("Local work changed during the check. Review the latest entries and try again.");
+    }
+    const warning = `Replace cloud revision ${meta.revision} from ${new Date(meta.updated_at).toLocaleString("en-IN")}?\n\n${comparison.summary}\n\nContinue only if the backup has downloaded, this laptop has all current entries and other laptops have stopped work. This replaces the entire cloud copy, including changes to matching IDs.`;
+    const approved = comparison.cloudOnly
+      ? prompt(`${warning}\n\n${comparison.cloudOnly} cloud-only records would be removed. Cancel to review them or type REPLACE to proceed.`) === "REPLACE"
+      : confirm(warning);
+    if (!approved) {
+      setSyncStatus("offline", "Sync Paused", "Upload cancelled. No replacement was sent.");
+      return;
+    }
+
+    // A master replacement must never reuse an ordinary queued save's operation ID.
+    const ticket = { id: crypto.randomUUID(), revision: Number(meta.revision) + 1, legacy: Math.max(1, Number(meta.legacy_revision)) + 1 };
+    const updatedAt = nextSupabaseUpdatedAt(meta.updated_at);
+    stampCurrentAppVersion(snapshot, updatedAt);
+    snapshot.syncMeta = {
+      lastOperationId: ticket.id, lastDeviceId: loginDeviceId(),
+      lastUser: currentUser?.name || currentUser?.id || "ERP User", lastSavedAt: updatedAt, appVersion: APP_VERSION,
+    };
+    stage = "Sending master copy";
+    localStorage.setItem(masterReceiptKey(), JSON.stringify(ticket));
+    setSyncStatus("saving", "Master Upload", stage);
+    sent = true;
+    const write = await writeCloudStateAtomically(snapshot, updatedAt, { normalizedRevision: Number(meta.revision) },
+      { force: true, master: true, operationId: ticket.id });
+    if (write.conflict) {
+      localStorage.removeItem(masterReceiptKey());
+      sent = false;
+      throw write.error;
+    }
+    stage = "Verifying master upload";
+    setSyncStatus("saving", "Master Upload", stage);
+    const after = await readCloudRevision();
+    const receipt = await findMasterReceipt(ticket, after);
+    if (!receipt) throw write.error || new Error("Supabase has not confirmed this upload.");
+    verified = true;
+    persistEntitySyncRevisions(receipt.revision, receipt.legacy_revision);
+    supabaseLastCloudUpdatedAt = receipt.saved_at || updatedAt;
+    supabaseLastSignalRevision = Number(write.revision || 0);
+    rememberVerifiedCloudBaseline(snapshot, supabaseLastCloudUpdatedAt);
+    supabasePendingCloudState = null;
+    supabaseStartupProtectionActive = false;
+    pendingCloudVersionBackup = null;
+    localStorage.removeItem(masterReceiptKey());
+    prunePendingSyncMutations(mutationSerial);
+    clearPendingSyncOperationId();
+    const newerWork = supabaseLocalRevision !== localRevision || pendingSyncMutationsHasChanges();
+    if (!newerWork) clearLocalSyncDirty();
+    clearSupabaseRetryBackoff();
+    setFactoryResetProtection(false);
+    setSyncPausedByOwner(false);
+    announceLocalCloudSave(supabaseLastCloudUpdatedAt, ticket.id, supabaseLastSignalRevision);
+    startSupabaseAutoRefresh();
+    if (newerWork) queueSupabaseSave({ delayMs: 120 });
+    else if (Number(after.revision) > ticket.revision) pollSupabaseStateRevision({ manual: true });
+    else setSyncStatus("online", "Master Upload Verified", `Cloud revision ${ticket.revision}.`);
+    alert(`Master upload verified at revision ${ticket.revision}.\n${newerWork ? "Newer edits remain queued." : "Check the revision on other laptops after they refresh."}`);
+  } catch (error) {
+    const message = verified ? "Upload verified. Check local sync before continuing."
+      : sent ? "Upload unconfirmed. Use Sync Control > Check Cloud before retrying." : "No master replacement was sent.";
+    const reason = cloudFailureReason(error);
+    setSyncStatus("offline", verified ? "Master Saved" : "Master Upload Stopped", `${stage}: ${reason}`);
+    alert(`${stage}: ${reason}\n\n${message}${syncPausedByOwner ? " Sync remains paused on this laptop." : ""}`);
+  } finally {
+    masterUploadActive = false;
+    if (button) button.disabled = false;
+    renderSyncControlDialog();
+  }
+}
+
 
 function startSupabaseAutoRefresh() {
   clearInterval(supabaseAutoRefreshTimer);
@@ -10461,7 +10718,7 @@ function startSupabaseAutoRefresh() {
     if (!supabaseRealtimeChannel && supabaseSyncSignalAvailable !== false) startSupabaseRealtime();
     pollSupabaseStateRevision();
   }, realtimeStarted ? REALTIME_SAFETY_SYNC_INTERVAL_MS : AUTO_SYNC_INTERVAL_MS);
-  if (!supabaseStartupProtectionActive) {
+  if (!supabaseStartupProtectionActive && supabaseCloudBaselineVerified && !supabaseRetryRemainingMs()) {
     setSyncStatus("online", realtimeStarted ? "Live Sync: Realtime" : "Live Sync: Auto");
   }
 }
@@ -10684,7 +10941,7 @@ async function writeCloudStateAtomically(stateToSave, updatedAt, currentRow = nu
         p_backup_key: `full-replace-${operationId}`,
       }),
       "Supabase protected full replacement timed out.",
-      SUPABASE_FULL_LOAD_TIMEOUT_MS,
+      metadata.master ? MASTER_UPLOAD_TIMEOUT_MS : SUPABASE_FULL_LOAD_TIMEOUT_MS,
     );
   } catch (error) {
     return { handled: true, data: null, error };
@@ -10698,9 +10955,10 @@ async function writeCloudStateAtomically(stateToSave, updatedAt, currentRow = nu
   }
   const response = Array.isArray(replaceResult?.data) ? replaceResult.data[0] : replaceResult?.data;
   if (!response?.saved && !response?.duplicate_operation) {
-    return { handled: true, data: null, error: new Error("Live ERP changed on another laptop before full replacement. Refresh Live Data and try again.") };
+    if (response?.saved !== false) return { handled: true, error: new Error("No valid master upload reply.") };
+    return { handled: true, conflict: true, data: null, error: new Error("Another laptop changed the cloud revision. Review the changes before replacing it.") };
   }
-  persistEntitySyncRevisions(response.current_revision, response.legacy_revision);
+  if (!metadata.master) persistEntitySyncRevisions(response.current_revision, response.legacy_revision);
   if (response?.backup_ready) supabaseLastSafetySnapshotBucket = bucket;
   return {
     handled: true,
@@ -10719,8 +10977,12 @@ async function syncStateToSupabaseIncremental(options = {}) {
   const metaResult = await fetchIncrementalSyncMeta();
   if (metaResult?.missing) return { handled: false, saved: false };
   if (metaResult?.error || !metaResult?.data) {
-    return { handled: true, saved: false, error: metaResult?.error || new Error("Incremental sync metadata is unavailable.") };
+    const error = metaResult?.error || new Error("Incremental sync metadata is unavailable.");
+    scheduleSupabaseReconnect(error);
+    setSyncStatus("connecting", "Live Sync: Save Queued", cloudFailureReason(error));
+    return { handled: true, saved: false, error };
   }
+  if (syncPausedByOwner) return { handled: true, saved: false };
   const currentMeta = metaResult.data;
   if (!supabaseEntityRevision) persistEntitySyncRevisions(currentMeta.revision, currentMeta.legacy_revision);
   if (Number(currentMeta.legacy_revision || 0) !== supabaseEntityLegacyRevision) {
@@ -10794,7 +11056,7 @@ async function syncStateToSupabaseIncremental(options = {}) {
     const saveError = error || new Error("Supabase did not confirm the incremental ERP save.");
     console.warn("Incremental Supabase save failed", saveError);
     scheduleSupabaseReconnect(saveError);
-    setSyncStatus("connecting", "Live Sync: Save Queued", "Changed records remain protected on this laptop and will retry automatically.");
+    setSyncStatus("connecting", "Live Sync: Save Queued", `${cloudFailureReason(saveError)} Changes remain on this laptop.`);
     return { handled: true, saved: false, error: saveError };
   }
 
@@ -10915,7 +11177,14 @@ async function syncStateToSupabase(options = {}) {
         return false;
       }
     }
-    const incrementalResult = await syncStateToSupabaseIncremental(options);
+    if (syncPausedByOwner || incrementalSaveInProgress) return false;
+    let incrementalResult;
+    incrementalSaveInProgress = true;
+    try {
+      incrementalResult = await syncStateToSupabaseIncremental(options);
+    } finally {
+      incrementalSaveInProgress = false;
+    }
     if (incrementalResult.handled) return Boolean(incrementalResult.saved);
     const setupError = incrementalResult.error || new Error(`Normalized live sync could not confirm this save. Run ${SUPABASE_PERFORMANCE_SETUP_FILE} in Supabase.`);
     scheduleSupabaseReconnect(setupError);
@@ -11154,7 +11423,7 @@ async function loadSupabaseState(options = {}) {
     scheduleSupabaseReconnect();
     return false;
   }
-  if (supabaseIsLoading || supabaseIsSaving || supabaseSaveTimer) return false;
+  if (supabaseIsLoading || supabaseIsSaving || incrementalSaveInProgress || supabaseSaveTimer) return false;
   const isAuto = Boolean(options.auto);
   if (isAuto && Date.now() - supabaseLastLocalChangeAt < 1500) return false;
   if (!options.forceFull && (supabaseIncrementalSyncAvailable !== false || options.manual || options.retry)) {
@@ -11162,14 +11431,21 @@ async function loadSupabaseState(options = {}) {
     let incrementalResult;
     try {
       incrementalResult = await loadIncrementalSupabaseState(options);
+    } catch (error) {
+      incrementalResult = { handled: true, ok: false, error };
     } finally {
       supabaseIsLoading = false;
     }
+    if (syncPausedByOwner) return false;
     if (incrementalResult?.handled) {
       if (incrementalResult.error) {
         console.warn("Incremental Supabase load failed", incrementalResult.error);
         scheduleSupabaseReconnect(incrementalResult.error);
-        setSyncStatus("connecting", "Live Sync: Reconnecting", "Changed records could not be loaded yet. Local data was not replaced.");
+        setSyncStatus("connecting", "Live Sync: Reconnecting", `${cloudFailureReason(incrementalResult.error)} Local copy kept.`);
+      } else if (incrementalResult.ok) {
+        clearSupabaseRetryBackoff();
+        supabaseLastSuccessfulContactAt = Date.now();
+        if (!supabaseAutoRefreshTimer && !supabaseIsConnecting && !options.retry) startSupabaseAutoRefresh();
       }
       return Boolean(incrementalResult.ok);
     }
@@ -11194,6 +11470,7 @@ async function loadSupabaseState(options = {}) {
     clearTimeout(wakeNoticeTimer);
     supabaseIsLoading = false;
   }
+  if (syncPausedByOwner) return false;
   if (error) {
     console.warn("Supabase load failed", error);
     if (isSupabaseGatewayUnavailableError(error)) {
@@ -11267,11 +11544,13 @@ async function pollSupabaseStateRevision(options = {}) {
   } finally {
     supabaseIsPollingRevision = false;
   }
+  if (syncPausedByOwner) return false;
+  if (!result?.error && !result?.data?.updated_at) result = { error: new Error("No cloud update time returned.") };
   if (result?.error) {
     scheduleSupabaseReconnect(result.error);
     if (isTransientSupabaseError(result.error)) {
       const localQueue = hasUnsyncedLocalState() ? " New work is queued safely on this laptop." : "";
-      setSyncStatus("connecting", "Live Sync: Reconnecting", `Supabase is temporarily slow or unavailable.${localQueue} Automatic retry is active.`);
+      setSyncStatus("connecting", "Live Sync: Reconnecting", `${cloudFailureReason(result.error)}${localQueue} Automatic retry is active.`);
     } else {
       setSyncStatus("offline", syncStatusForError(result.error, "Sync: Check Failed"), syncErrorDetail(result.error));
     }
@@ -11374,6 +11653,7 @@ function applyCloudStateFromRow(row = {}, options = {}) {
 }
 
 function applyPendingCloudState(source = "auto") {
+  if (syncPausedByOwner) return false;
   if (!supabasePendingCloudState || isUserActivelyEditing()) return false;
   if (hasUnsyncedLocalState()) {
     if (!supabaseSaveTimer && !supabaseIsSaving) queueSupabaseSave();
