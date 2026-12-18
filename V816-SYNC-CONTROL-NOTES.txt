@@ -1,0 +1,28 @@
+KHUSHALI JEWELLS ERP V816 - SYNC CONTROL
+
+NEW OWNER-PASSWORD PROTECTED OPTIONS
+
+1. PAUSE SYNC
+   - Stops cloud reads, writes, polling, realtime updates, and automatic retries on this laptop.
+   - ERP work and all local business data remain available.
+   - New local work can remain queued until sync is resumed or the laptop is uploaded as master.
+
+2. RESUME SYNC
+   - Reconnects this laptop to the protected live cloud revision.
+   - Existing pending local changes remain preserved.
+
+3. IGNORE QUEUE
+   - Clears only pending sync instructions.
+   - Does not delete Job Cards, PR items, Bills, Designs, inventory, or local ERP data.
+   - Sync remains paused afterward for safety.
+
+SAFE RECOVERY ORDER FOR THE CURRENT 15,960 QUEUE
+
+1. Open Sync Control.
+2. Press Ignore Queue.
+3. Enter the Owner password.
+4. Confirm that the queue shows 0 changes and sync is paused.
+5. Verify the local recovered ERP data.
+6. Press Upload Data to make this laptop the live ERP master.
+
+Do not press Resume Sync before the master upload when this laptop contains the recovery copy that must replace cloud data.

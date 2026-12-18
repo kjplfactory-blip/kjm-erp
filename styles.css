@@ -13587,6 +13587,125 @@ body.measuring-transfer-bag .global-print-area {
   margin-top: 6px;
 }
 
+.sync-control-dialog {
+  width: min(760px, calc(100vw - 24px));
+  height: auto;
+  max-height: calc(100vh - 32px);
+}
+
+.sync-control-card {
+  height: auto;
+  max-height: calc(100vh - 32px);
+  gap: 16px;
+}
+
+.sync-control-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  border-bottom: 1px solid #cfe3f4;
+  padding-bottom: 14px;
+}
+
+.sync-control-header h2,
+.sync-control-option h3,
+.sync-control-header p,
+.sync-control-option p {
+  margin: 0;
+}
+
+.sync-control-eyebrow {
+  display: inline-block;
+  margin-bottom: 6px;
+  color: #0b5f91;
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.sync-control-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sync-control-summary > div {
+  display: grid;
+  gap: 4px;
+  padding: 13px;
+  border: 1px solid #b9d9ee;
+  border-radius: 8px;
+  background: #f4faff;
+}
+
+.sync-control-summary span {
+  color: #4e6a7d;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.sync-control-summary strong {
+  color: #0a4f7a;
+  font-size: 16px;
+}
+
+.sync-control-summary strong.is-paused {
+  color: #9a3412;
+}
+
+.sync-control-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 16px;
+  border: 1px solid #b9d9ee;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.sync-control-option p {
+  margin-top: 5px;
+  color: #4e6a7d;
+  line-height: 1.5;
+}
+
+.sync-control-option button {
+  min-width: 150px;
+}
+
+.sync-control-option .resume-sync {
+  background: #0b7a55;
+  border-color: #0b7a55;
+}
+
+.sync-control-danger {
+  border-color: #f2c9b6;
+  background: #fffaf7;
+}
+
+.sync-control-warning {
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 4px solid #d49b00;
+  background: #fff8d9;
+  color: #664d03;
+  line-height: 1.45;
+}
+
+@media (max-width: 700px) {
+  .sync-control-summary,
+  .sync-control-option {
+    grid-template-columns: 1fr;
+  }
+
+  .sync-control-option button {
+    width: 100%;
+  }
+}
+
 @media (max-width: 960px) {
   body {
     display: block;

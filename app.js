@@ -17,7 +17,7 @@ function debounceInput(callback, wait = 140) {
     timer = setTimeout(() => callback(...args), wait);
   };
 }
-const APP_VERSION = "v815";
+const APP_VERSION = "v816";
 const APP_BUILD = appVersionBuild(APP_VERSION);
 window.__KJM_ERP_BUILD__ = APP_BUILD;
 // V815 restores a proven view only; cloud data remains on the V814 schema.
@@ -59,6 +59,7 @@ const LOCAL_COMPACT_MODE_SESSION_KEY = "gold-jewellery-erp-compact-storage-mode"
 const LOCAL_SYNC_MUTATION_STORAGE_KEY = "gold-jewellery-erp-pending-mutations-v1";
 const LOCAL_SYNC_MUTATION_SOFT_LIMIT_BYTES = 256 * 1024;
 const LOCAL_SYNC_OPERATION_STORAGE_KEY = "gold-jewellery-erp-pending-operation-v2";
+const LOCAL_SYNC_PAUSED_STORAGE_KEY = "gold-jewellery-erp-sync-paused-by-owner-v1";
 const SYNC_DELETION_TOMBSTONE_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 const SYNC_DELETION_TOMBSTONE_LIMIT = 20000;
 const PRE_CLOUD_RECOVERY_STORAGE_KEY = "gold-jewellery-erp-pre-cloud-recovery";
@@ -394,6 +395,7 @@ let loginSessionHeartbeatTimer = null;
 let loginSessionHeartbeatInProgress = false;
 let loginSessionLastConfirmedAt = 0;
 let supabaseLocalDirty = localStorage.getItem(LOCAL_SYNC_DIRTY_STORAGE_KEY) === "1";
+let syncPausedByOwner = localStorage.getItem(LOCAL_SYNC_PAUSED_STORAGE_KEY) === "1";
 let supabaseLocalRevision = supabaseLocalDirty ? 1 : 0;
 let supabasePendingOperationId = loadPendingSyncOperationId();
 let lastFineSheetAutoSnapshotAt = 0;
@@ -1297,6 +1299,11 @@ document.getElementById("logout").addEventListener("click", () => {
 
 document.getElementById("refresh-live-data").addEventListener("click", refreshLiveData);
 document.getElementById("sync-status")?.addEventListener("click", showSyncDiagnostics);
+document.getElementById("open-sync-control")?.addEventListener("click", openSyncControlDialog);
+document.getElementById("close-sync-control")?.addEventListener("click", closeSyncControlDialog);
+document.getElementById("close-sync-control-bottom")?.addEventListener("click", closeSyncControlDialog);
+document.getElementById("toggle-live-sync")?.addEventListener("click", toggleLiveSyncByOwner);
+document.getElementById("clear-pending-sync-queue")?.addEventListener("click", clearPendingSyncQueueByOwner);
 document.getElementById("push-live-data")?.addEventListener("click", pushLocalDataToCloud);
 document.getElementById("download-data-backup")?.addEventListener("click", downloadErpDataBackup);
 document.getElementById("restore-data-backup")?.addEventListener("click", () => document.getElementById("restore-data-backup-file")?.click());
@@ -7523,6 +7530,108 @@ function clearLocalSyncDirty() {
   localStorage.removeItem(LOCAL_SYNC_DIRTY_STORAGE_KEY);
 }
 
+function setSyncPausedByOwner(paused) {
+  syncPausedByOwner = Boolean(paused);
+  try {
+    if (syncPausedByOwner) localStorage.setItem(LOCAL_SYNC_PAUSED_STORAGE_KEY, "1");
+    else localStorage.removeItem(LOCAL_SYNC_PAUSED_STORAGE_KEY);
+  } catch (error) {
+    console.warn("The sync pause preference could not be stored on this laptop.", error);
+  }
+  renderSyncControlDialog();
+}
+
+function renderSyncControlDialog() {
+  const mode = document.getElementById("sync-control-mode");
+  const queue = document.getElementById("sync-control-queue");
+  const toggle = document.getElementById("toggle-live-sync");
+  const pendingCount = pendingSyncMutationCount();
+  if (mode) {
+    mode.textContent = syncPausedByOwner ? "Paused on this laptop" : "Active";
+    mode.classList.toggle("is-paused", syncPausedByOwner);
+  }
+  if (queue) queue.textContent = `${pendingCount} change${pendingCount === 1 ? "" : "s"}`;
+  if (toggle) {
+    toggle.textContent = syncPausedByOwner ? "Resume Sync" : "Pause Sync";
+    toggle.classList.toggle("resume-sync", syncPausedByOwner);
+  }
+}
+
+function openSyncControlDialog() {
+  renderSyncControlDialog();
+  document.getElementById("sync-control-dialog")?.showModal();
+}
+
+function closeSyncControlDialog() {
+  document.getElementById("sync-control-dialog")?.close();
+}
+
+function stopAutomaticSyncActivity() {
+  clearTimeout(supabaseSaveTimer);
+  supabaseSaveTimer = null;
+  clearTimeout(supabaseReconnectTimer);
+  supabaseReconnectTimer = null;
+  supabaseReconnectDueAt = 0;
+  clearInterval(supabaseAutoRefreshTimer);
+  supabaseAutoRefreshTimer = null;
+  supabaseSaveRequested = false;
+  stopSupabaseRealtime();
+}
+
+async function toggleLiveSyncByOwner() {
+  const action = syncPausedByOwner ? "resume live sync on this laptop" : "pause live sync on this laptop";
+  if (!requireOwnerPasswordAlways(action)) return;
+  if (!syncPausedByOwner) {
+    setSyncPausedByOwner(true);
+    stopAutomaticSyncActivity();
+    setSyncStatus("offline", "Live Sync: Paused By Owner", "Cloud reads and writes are stopped on this laptop. Local ERP data remains available and protected.");
+    return;
+  }
+
+  setSyncPausedByOwner(false);
+  clearSupabaseRetryBackoff();
+  setSyncStatus("connecting", "Live Sync: Resuming", "Checking the protected cloud revision before automatic synchronization continues.");
+  closeSyncControlDialog();
+  if (!supabaseClient) {
+    await initializeSupabase({ manual: true, ownerOverride: true });
+    return;
+  }
+  if (!supabaseInitialReadComplete || !supabaseCloudBaselineVerified) {
+    await loadSupabaseState({ manual: true, preservePending: true, ownerOverride: true });
+  }
+  startSupabaseAutoRefresh();
+  if (pendingSyncMutationsHasChanges()) queueSupabaseSave({ delayMs: 120 });
+  else pollSupabaseStateRevision({ manual: true });
+}
+
+async function clearPendingSyncQueueByOwner() {
+  if (!requireOwnerPasswordAlways("ignore the pending sync queue on this laptop")) return;
+  const pendingCount = pendingSyncMutationCount();
+  if (!pendingCount) {
+    alert("The pending sync queue is already clear. No ERP records were changed.");
+    renderSyncControlDialog();
+    return;
+  }
+  if (!confirm(`IGNORE ${pendingCount} QUEUED CHANGE${pendingCount === 1 ? "" : "S"}?\n\nThis removes only unsent sync instructions. Job Cards, PR items, Bills, Designs, inventory, and the complete local ERP copy will remain intact.\n\nLive Sync will remain paused afterward for safety.`)) return;
+
+  await localFullStateRecoveryPromise;
+  if (!persistStateToBrowser({ context: "before ignoring pending sync queue", alertOnFailure: true })) return;
+  const cleanBaseline = await cloneStateForSyncBaselineResponsive(state);
+  pendingSyncMutations = emptyPendingSyncMutations();
+  pendingSyncMutations.savedAt = Date.now();
+  persistPendingSyncMutations();
+  lastLocallyPersistedState = cleanBaseline;
+  clearLocalSyncDirty();
+  supabaseLastLocalChangeAt = 0;
+  supabaseLocalRevision = 0;
+  supabasePendingCloudState = null;
+  setSyncPausedByOwner(true);
+  stopAutomaticSyncActivity();
+  setSyncStatus("offline", "Live Sync: Paused - Queue Clear", "The pending queue was ignored. Current ERP records remain on this laptop. Use Upload Data to make this copy live, or Resume Sync to fetch the existing cloud copy.");
+  renderSyncControlDialog();
+  alert(`${pendingCount} queued change${pendingCount === 1 ? " was" : "s were"} cleared.\n\nERP business data was not deleted. Live Sync is paused on this laptop.`);
+}
+
 async function saveCurrentStateToCloudNow(options = {}) {
   try {
     if (!supabaseClient && !supabaseIsConnecting) await initializeSupabase();
@@ -9421,6 +9530,7 @@ async function createSupabaseClient() {
 
 function friendlySyncLabel(status = "", message = "") {
   const text = String(message || "").toLowerCase();
+  if (text.includes("paused")) return "Sync Paused";
   if (text.includes("update required") || text.includes("older")) return "Update Required";
   if (text.includes("permission") || text.includes("setup missing")) return "Cloud Setup Needed";
   if (text.includes("conflict") || text.includes("recovery required") || text.includes("empty cloud")) return "Cloud Check Needed";
@@ -9467,7 +9577,9 @@ function showSyncDiagnostics() {
   const lastContact = supabaseLastSuccessfulContactAt
     ? new Date(supabaseLastSuccessfulContactAt).toLocaleString("en-IN")
     : "Not connected yet";
-  const mode = supabaseIncrementalSyncAvailable === true
+  const mode = syncPausedByOwner
+    ? "Paused by Owner on this laptop"
+    : supabaseIncrementalSyncAvailable === true
     ? (supabaseRealtimeChannel ? "Changed-record Realtime + safety check" : "Changed-record safety check")
     : (supabaseClient ? `Setup required: run ${SUPABASE_PERFORMANCE_SETUP_FILE}` : "Local safety mode");
   const pendingCount = pendingSyncMutationCount();
@@ -9529,6 +9641,7 @@ function syncErrorDetail(error) {
 }
 
 function scheduleSupabaseReconnect(error = null) {
+  if (syncPausedByOwner) return false;
   if (error && handleSupabaseVersionWriteBlock(error)) return false;
   const delay = error
     ? registerSupabaseFailure(error)
@@ -9614,6 +9727,7 @@ function announceLocalCloudSave(updatedAt = "", operationId = "", revision = 0) 
 }
 
 function startSupabaseRealtime() {
+  if (syncPausedByOwner) return false;
   if (!supabaseClient?.channel || supabaseRealtimeChannel || supabaseSyncSignalAvailable === false) return false;
   try {
     supabaseRealtimeChannel = supabaseClient
@@ -9658,6 +9772,10 @@ function startSupabaseRealtime() {
 }
 
 async function initializeSupabase(options = {}) {
+  if (syncPausedByOwner && !options.ownerOverride) {
+    setSyncStatus("offline", "Live Sync: Paused By Owner", "Cloud reads and writes are stopped on this laptop. Local ERP data remains available.");
+    return false;
+  }
   if (supabaseIsConnecting) return;
   if (!options.manual && !options.retry && supabaseRetryRemainingMs() > 0) {
     scheduleSupabaseReconnect();
@@ -10247,6 +10365,11 @@ function runPostCloudMigrations() {
 }
 
 async function refreshLiveData() {
+  if (syncPausedByOwner) {
+    setSyncStatus("offline", "Live Sync: Paused By Owner", "Open Sync Control and resume live sync before refreshing cloud data.");
+    alert("Live Sync is paused on this laptop. Open Sync Control and use the Owner password to resume it.");
+    return;
+  }
   if (!supabaseClient) {
     alert("Live sync is not connected on this laptop. Check internet and refresh the website.");
     setSyncStatus("offline", "Sync: Offline");
@@ -10285,7 +10408,7 @@ async function pushLocalDataToCloud() {
     return;
   }
   if (!supabaseClient) {
-    await initializeSupabase();
+    await initializeSupabase({ manual: true, ownerOverride: true });
   }
   if (!supabaseClient) {
     alert("Live sync is not connected on this laptop. Check internet and refresh the website.");
@@ -10305,8 +10428,10 @@ async function pushLocalDataToCloud() {
   }
   setSyncStatus("saving", "Master Upload In Progress", "Recovery copy downloaded. Validating and replacing the protected live revision.");
   supabasePendingCloudState = null;
-  const saved = await syncStateToSupabase({ force: true });
+  const saved = await syncStateToSupabase({ force: true, ownerOverride: true });
   if (!saved) return;
+  setSyncPausedByOwner(false);
+  startSupabaseAutoRefresh();
   setFactoryResetProtection(false);
   const metaResult = await fetchIncrementalSyncMeta(SUPABASE_FULL_LOAD_TIMEOUT_MS);
   const meta = metaResult?.data || {};
@@ -10318,6 +10443,11 @@ async function pushLocalDataToCloud() {
 
 function startSupabaseAutoRefresh() {
   clearInterval(supabaseAutoRefreshTimer);
+  if (syncPausedByOwner) {
+    stopSupabaseRealtime();
+    setSyncStatus("offline", "Live Sync: Paused By Owner", "Cloud reads and writes are stopped on this laptop. Local ERP data remains available.");
+    return;
+  }
   if (!supabaseClient) return;
   const realtimeStarted = supabaseStartupProtectionActive ? false : startSupabaseRealtime();
   supabaseAutoRefreshTimer = setInterval(() => {
@@ -10337,6 +10467,7 @@ function startSupabaseAutoRefresh() {
 }
 
 function retryPendingLocalCloudSave() {
+  if (syncPausedByOwner) return false;
   if (!supabaseLocalDirty || !supabaseClient || supabaseIsSaving || supabaseSaveTimer) return false;
   if (supabaseVersionWriteBlocked) return true;
   if (!supabaseInitialReadComplete || !supabaseCloudBaselineVerified || supabaseStartupProtectionActive) return false;
@@ -10350,12 +10481,14 @@ function retryPendingLocalCloudSave() {
 
 window.addEventListener("focus", () => {
   if (currentUser) touchCurrentLoginSession();
+  if (syncPausedByOwner) return;
   if (applyPendingCloudState("auto")) return;
   if (retryPendingLocalCloudSave()) return;
   if (supabaseClient) pollSupabaseStateRevision();
 });
 
 window.addEventListener("online", () => {
+  if (syncPausedByOwner) return;
   clearSupabaseRetryBackoff();
   if (retryPendingLocalCloudSave()) return;
   if (supabaseClient) pollSupabaseStateRevision();
@@ -10368,6 +10501,7 @@ document.addEventListener("visibilitychange", () => {
     flushSupabaseSave();
     return;
   }
+  if (syncPausedByOwner) return;
   if (currentUser) touchCurrentLoginSession();
   if (applyPendingCloudState("auto")) return;
   if (retryPendingLocalCloudSave()) return;
@@ -10379,6 +10513,11 @@ window.addEventListener("pagehide", flushSupabaseSave);
 
 function queueSupabaseSave(options = {}) {
   supabaseSaveRequested = true;
+  if (syncPausedByOwner) {
+    supabaseSaveRequested = false;
+    setSyncStatus("offline", "Live Sync: Paused By Owner", "This change is saved locally. Cloud activity remains stopped until Owner resumes sync or uploads this laptop as master.");
+    return;
+  }
   if (!supabaseClient) {
     setSyncStatus("offline", "Sync: Offline");
     return;
@@ -10413,6 +10552,7 @@ function queueSupabaseSave(options = {}) {
 }
 
 function flushSupabaseSave() {
+  if (syncPausedByOwner) return;
   if (!supabaseClient || !supabaseSaveTimer || supabaseVersionWriteBlocked || supabaseRetryRemainingMs() > 0) return;
   clearTimeout(supabaseSaveTimer);
   supabaseSaveTimer = null;
@@ -10699,6 +10839,10 @@ function nextSupabaseUpdatedAt(...candidates) {
 }
 
 async function syncStateToSupabase(options = {}) {
+  if (syncPausedByOwner && !options.ownerOverride) {
+    setSyncStatus("offline", "Live Sync: Paused By Owner", "Cloud reads and writes are stopped on this laptop. Local ERP data remains available.");
+    return false;
+  }
   if (!supabaseClient) {
     setSyncStatus("offline", "Sync: Offline");
     scheduleSupabaseReconnect();
@@ -10997,6 +11141,10 @@ async function saveCloudSafetySnapshotForRow(currentRow = null) {
 }
 
 async function loadSupabaseState(options = {}) {
+  if (syncPausedByOwner && !options.ownerOverride) {
+    setSyncStatus("offline", "Live Sync: Paused By Owner", "Cloud reads are stopped on this laptop. Local ERP data was not replaced.");
+    return false;
+  }
   if (!supabaseClient) {
     setSyncStatus("offline", "Sync: Offline");
     scheduleSupabaseReconnect();
@@ -11105,6 +11253,7 @@ async function loadSupabaseState(options = {}) {
 }
 
 async function pollSupabaseStateRevision(options = {}) {
+  if (syncPausedByOwner) return false;
   if (!supabaseClient || supabaseIsConnecting || supabaseIsPollingRevision || supabaseIsLoading || supabaseIsSaving || supabaseSaveTimer) return false;
   if (!options.retry && supabaseRetryRemainingMs() > 0) {
     scheduleSupabaseReconnect();
